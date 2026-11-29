@@ -35,6 +35,8 @@ export * from './services/qqRights';
 export * from './services/qqSession';
 export * from './services/qqRenew';
 export * from './services/platformRouter';
+export * from './services/recommendationSnapshots';
+export * from './services/recommendationProviders';
 export * from './login/index';
 export { registerIpcHandlers, firstTrackCover } from './ipc';
 export type { IpcLike, IpcDeps } from './ipc';
