@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flowLabels, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource } from '../../main/services/recommendationFlow';
+import { TonightConstellation } from './TonightConstellation';
 import './recommendation.css';
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   move: (step: -1 | 1) => void;
   open: (source: FlowSource, restart?: boolean) => void;
   close: () => void;
+  saveTonight: (draft: DesktopTrack[]) => boolean;
 };
 
 const sources = Object.keys(flowLabels) as FlowSource[];
@@ -47,7 +49,7 @@ function FlowCover({ track, slot, images }: { track: DesktopTrack; slot: number;
   );
 }
 
-export function RecommendationStage({ view, playing, hidden, blocked, failed, move, open, close }: Props) {
+export function RecommendationStage({ view, playing, hidden, blocked, failed, move, open, close, saveTonight }: Props) {
   const stage = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.entries[view.cursor]?.track;
@@ -101,6 +103,8 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, mo
       {!hidden && visible && <div className="flow-depth" aria-hidden="true">
         {items.map((track, index) => <FlowCover key={track.id} track={track} slot={firstSlot + index} images={playing} />)}
       </div>}
+      {current && <div className="flow-cover-hit" aria-hidden="true" />}
+      <TonightConstellation current={current} active={!hidden && !blocked} save={saveTonight} />
       <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>
       <div className="flow-current" aria-live="polite">
         <h2>{current?.title ?? '星流'}</h2>

@@ -101,3 +101,22 @@
 }
 @media (max-height: 540px) { .flow-stage { --flow-center: 35%; --flow-size: min(31vh,35vw); } }
 @media (prefers-reduced-motion: reduce) { .flow-orbit, .flow-orbit img, .flow-signal { transition: none; } }
+.flow-cover-hit { position: absolute; left: calc(50% - var(--flow-size) / 2); top: calc(var(--flow-center) - var(--flow-size) / 2); width: var(--flow-size); aspect-ratio: 1; }
+.tonight { position: absolute; top: 49px; right: max(30px, 4vw); width: clamp(136px, 16vw, 218px); color: var(--fg-2); text-align: right; }
+.tonight h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.tonight h3 span { color: var(--fg-3s); margin-left: 4px; font-size: 11px; }
+.tonight-chart { display: block; width: 100%; aspect-ratio: 218 / 84; pointer-events: none; }
+.tonight-chart circle { fill: currentColor; }
+.tonight-chart polyline { fill: none; stroke: currentColor; stroke-width: 1; stroke-opacity: .42; stroke-dasharray: 1; animation: tonight-line 200ms ease-out both; }
+@keyframes tonight-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.tonight-actions { display: flex; gap: 12px; justify-content: flex-end; }
+.tonight-actions button { background: none; padding: 2px 0; border: 0; color: var(--fg-2); font: inherit; font-size: 12px; }
+.tonight-actions button:hover:enabled, .tonight-list summary:hover { background: none; color: var(--fg); box-shadow: none; }
+.tonight-actions button:disabled { opacity: .45; }
+.tonight-list, .tonight-notice { font-size: 11px; color: var(--fg-3s); margin: 6px 0 0; }
+.tonight-list ol { margin: 4px 0 0; max-height: min(25vh, 220px); overflow: auto; text-align: left; background: var(--bg); padding: 4px 5px 4px 22px; }
+.tonight-list li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tonight-flight { position: fixed; width: 34px; height: 34px; border-radius: 50%; background: currentColor; color: var(--fg); pointer-events: none; }
+.tonight-flight[hidden] { display: none; }
+@media (max-width: 720px) { .tonight { top: 45px; right: 20px; } }
+@media (prefers-reduced-motion: reduce) { .tonight-chart polyline { animation: none; } }

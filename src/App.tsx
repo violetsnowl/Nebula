@@ -38,6 +38,7 @@ import { useMergedPlaylists } from './hooks/playlistImport/useMergedPlaylists';
 import type { MergeSourceRef, PlaylistMeta } from './lib/playlistTypes';
 import { useRecommendationGate } from './hooks/recommendation/useRecommendationGate';
 import { useRecommendationFlow } from './hooks/recommendation/useRecommendationFlow';
+import { useTonightPlaylists } from './hooks/recommendation/useTonightPlaylists';
 import { RecommendationStage } from './components/recommendation/RecommendationStage';
 import { useOverlays } from './hooks/overlays/useOverlays';
 import { useLyrics } from './hooks/lyrics/useLyrics';
@@ -127,6 +128,7 @@ export default function App() {
   const playlist = usePlaylist();
   const recommendation = useRecommendationGate();
   const flow = useRecommendationFlow(recommendation.enabled);
+  const tonight = useTonightPlaylists(recommendation.enabled);
   const enterFlow = useCallback(() => flow.open(accounts.netease?.loggedIn ? 'netease-fm'
     : accounts.qq?.loggedIn ? 'qq-radio' : accounts.bodian?.loggedIn ? 'bodian-recommend' : 'netease-fm'), [accounts, flow.open]);
 
@@ -141,7 +143,7 @@ export default function App() {
   });
   const { complete: completeImport } = importer;
   const merged = useMergedPlaylists();
-  const fewPlaylists = Object.values(accounts).reduce((count, account) => count + (account.loggedIn ? account.playlists.length : 0), 0) + merged.mergedPlaylists.length <= 2;
+  const fewPlaylists = Object.values(accounts).reduce((count, account) => count + (account.loggedIn ? account.playlists.length : 0), 0) + merged.mergedPlaylists.length + tonight.lists.length <= 2;
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   // 内嵌登录 / 验证弹窗（第三方页面叠在弹窗里，见 LoginSheet）：打开时和其他全局弹窗一样不进入聆听
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
@@ -600,7 +602,7 @@ export default function App() {
       {flow.view && <RecommendationStage view={flow.view}
         playing={(playerState.playing || playerState.loading) && flow.view.entries[flow.view.cursor]?.playbackId === playerState.song?.id}
         hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
-        open={flow.open} close={flow.close} move={flow.move} />}
+        open={flow.open} close={flow.close} move={flow.move} saveTonight={tonight.save} />}
 
       {!uiHideLyrics && (
         <LyricsLayer
@@ -751,6 +753,8 @@ export default function App() {
         onClearMergeFeedback={merged.clearMergeFeedback}
         onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
         onEnterFlow={recommendation.enabled ? enterFlow : undefined}
+        tonightPlaylists={tonight.lists}
+        onRemoveTonight={recommendation.enabled ? tonight.remove : undefined}
       />
 
       <button ref={centerRef} className="center-btn glass-g2" onClick={handleReset} aria-label="回到中心" data-tip="回到中心">
