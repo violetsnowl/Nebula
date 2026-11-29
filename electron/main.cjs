@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -54,6 +54,17 @@ const {
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'wallpaper',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+  // 网页壁纸：每张壁纸是自己的来源 wpweb://<id>（标准、安全来源，localStorage / 模块脚本可用），跑在沙箱 iframe 里
+  {
+    scheme: 'wpweb',
     privileges: {
       standard: true,
       secure: true,
@@ -473,6 +484,13 @@ function createWindow() {
     }
   }
 
+  // 网页壁纸的 iframe 不许把自己导航到外部网址（沙箱已禁止弹窗与顶层跳转，这里补上框架自身跳转）
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return;
+    const from = event.frame?.url ?? '';
+    if (from.startsWith('wpweb:') && !String(event.url).startsWith('wpweb:')) event.preventDefault();
+  });
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -629,6 +647,22 @@ app.whenReady().then(async () => {
   const wallpaperLibrary = new WallpaperLibrary(path.join(app.getPath('userData'), 'wallpaper-previews'));
   const mergedStore = new MergedPlaylistStore(app.getPath('userData'));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));
+  protocol.handle('wpweb', (request) => wallpaperLibrary.handleWeb(request));
+  // 网页壁纸不给任何权限（摄像头、麦克风、定位、通知等）；其他页面保持 Electron 默认的放行
+  const isWallpaperUrl = (url) => String(url || '').startsWith('wpweb:');
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback, details) => {
+    callback(!isWallpaperUrl(details?.requestingUrl));
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, _permission, origin, details) => {
+    return !isWallpaperUrl(origin) && !isWallpaperUrl(details?.requestingUrl);
+  });
+  // 网页壁纸要听声音时：给主窗口一个屏幕来源 id，渲染进程据此取系统回放音频（Windows 环回）做频谱，
+  // 不碰播放器本身；只回应主窗口主框架
+  ipcMain.handle('nebula:wallpaper:loopback-source', async (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return '';
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    return sources[0]?.id ?? '';
+  });
   const login = new NeteaseLogin(http, cookies);
   const qqRights = new QqRightsService(http);
   // QQ 号登录自动续期：启动 20 秒后检查一次、之后每 6 小时；票据用满 2 天或确认过期时续（见 services/qqRenew.ts）

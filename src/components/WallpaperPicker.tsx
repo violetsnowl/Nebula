@@ -37,7 +37,7 @@ function baseKindLabel(item: DesktopWallpaperItem, playable: boolean): string {
     case 'scene':
       return '场景壁纸 · 暂不支持';
     case 'web':
-      return '网页壁纸 · 暂不支持';
+      return playable ? '网页壁纸' : '网页壁纸 · 缺少入口文件';
     case 'application':
       return '程序壁纸 · 不支持';
     case 'preset':

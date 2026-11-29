@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { execFile } from 'node:child_process';
+import { WEB_WALLPAPER_CSP, buildWebShim, injectWebShim, webUserProperties } from './wallpaperWebShim';
 
 const APP_ID = '431960';
 const MAX_PROJECT_JSON = 1024 * 1024;
@@ -52,7 +53,7 @@ export interface WallpaperItem {
   /** project.json 的 type（video / image / scene / web / application）；预设条目为 preset，读不出为 unknown。 */
   projectType: string;
   mediaType: 'video' | 'image' | '';
-  /** 有可直接用的媒体文件且编码 Chromium 能解（hevc 另由渲染进程按硬解能力判）。 */
+  /** 能设为背景：有媒体文件且编码 Chromium 能解（hevc 另由渲染进程按硬解能力判），或是网页壁纸。 */
   playable: boolean;
   /** 视频编码；非视频为 ''。 */
   videoCodec: VideoCodec;
@@ -424,7 +425,8 @@ async function indexProject(
       title: sanitizeText(project.title, path.basename(root)),
       projectType: projectType || mediaType || 'unknown',
       mediaType,
-      playable: !!media && (mediaType !== 'video' || codecSupported(videoCodec)),
+      // 能设为背景：媒体文件编码可解，或是有入口的网页壁纸
+      playable: (!!media && (mediaType !== 'video' || codecSupported(videoCodec))) || !!webEntry,
       videoCodec,
       previewOnly: !media && !scenePackage && !webEntry,
       hasPreview: !!preview,
@@ -480,7 +482,74 @@ export function linkPresets(items: WallpaperItem[], index: Map<string, Record_>)
   }
 }
 
-export type WallpaperSetResult = { url: string; type: 'video' | 'image' } | { unsupported: true; reason: string };
+export type WallpaperSetResult =
+  | { url: string; type: 'video' | 'image' }
+  /** 网页壁纸：url 是 wpweb://<id>/<入口>，preview 是取色用的预览图。 */
+  | { url: string; type: 'web'; preview: string }
+  | { unsupported: true; reason: string };
+
+/** 网页壁纸能用到的文件类型（其余一律 404）。 */
+const WEB_MIME: Record<string, string> = {
+  ...MIME,
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.glsl': 'text/plain; charset=utf-8',
+  '.frag': 'text/plain; charset=utf-8',
+  '.vert': 'text/plain; charset=utf-8',
+  '.obj': 'text/plain; charset=utf-8',
+  '.gltf': 'model/gltf+json',
+  '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
+  '.atlas': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml',
+};
+
+function rangeResponse(
+  request: Request,
+  file: string,
+  size: number,
+  headers: Record<string, string>,
+): Response {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec((request.headers.get('range') ?? '').trim());
+  let start = 0;
+  let end = Math.max(0, size - 1);
+  let partial = false;
+  if (m && (m[1] || m[2])) {
+    partial = true;
+    if (m[1]) {
+      start = Math.max(0, Number(m[1]));
+      if (m[2]) end = Math.min(size - 1, Number(m[2]));
+    } else {
+      // bytes=-N：最后 N 个字节
+      start = Math.max(0, size - Number(m[2]));
+    }
+    if (start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    }
+  }
+  const out: Record<string, string> = { ...headers, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes' };
+  if (partial) out['Content-Range'] = `bytes ${start}-${end}/${size}`;
+  if (request.method === 'HEAD') return new Response(null, { status: partial ? 206 : 200, headers: out });
+  const stream = fs.createReadStream(file, { start, end });
+  return new Response(Readable.toWeb(stream) as ReadableStream, { status: partial ? 206 : 200, headers: out });
+}
 
 export class WallpaperLibrary {
   private index = new Map<string, Record_>();
@@ -579,6 +648,14 @@ export class WallpaperLibrary {
       }
       return { url: `wallpaper://media/${record.id}?token=${this.token}`, type: isVideo ? 'video' : 'image' };
     }
+    const site = this.webSite(record);
+    if (site) {
+      return {
+        url: `wpweb://${record.id}/${site.entry.split('/').map(encodeURIComponent).join('/')}`,
+        type: 'web',
+        preview: record.preview ? this.resolveMediaUrl(record.id, 'preview') : '',
+      };
+    }
     if (record.scenePackage) return { unsupported: true, reason: '场景壁纸暂不支持' };
     return { unsupported: true, reason: '这类壁纸暂不支持' };
   }
@@ -651,39 +728,72 @@ export class WallpaperLibrary {
     } catch {
       return new Response('Not found', { status: 404 });
     }
-    const size = stat.size;
-    const mime = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
-    const rangeHeader = request.headers.get('range') ?? '';
-    const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-    let start = 0;
-    let end = Math.max(0, size - 1);
-    let partial = false;
-    if (m && (m[1] || m[2])) {
-      partial = true;
-      if (m[1]) {
-        start = Math.max(0, Number(m[1]));
-        if (m[2]) end = Math.min(size - 1, Number(m[2]));
-      } else {
-        // bytes=-N：最后 N 个字节
-        start = Math.max(0, size - Number(m[2]));
-      }
-      if (start > end || start >= size) {
-        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
-      }
-    }
-    const headers: Record<string, string> = {
-      'Content-Type': mime,
-      'Content-Length': String(end - start + 1),
-      'Accept-Ranges': 'bytes',
+    return rangeResponse(request, file, stat.size, {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
       'Cache-Control': 'private, max-age=300',
       'Cross-Origin-Resource-Policy': 'cross-origin',
       // 页面（file://）用 crossOrigin 加载背景媒体才能在画布上取色；地址里的口令仍然把关
       'Access-Control-Allow-Origin': '*',
       'X-Content-Type-Options': 'nosniff',
+    });
+  }
+
+  /* ---------- 网页壁纸 ---------- */
+
+  /** 网页壁纸的文件根目录（预设取原壁纸目录）和入口的相对路径。 */
+  private webSite(record: Record_): { root: string; entry: string } | null {
+    if (!record.webEntry) return null;
+    const root = normalizePath(record.baseRoot || record.projectRoot);
+    const entry = path.relative(root, normalizePath(record.webEntry));
+    if (!entry || entry.startsWith('..') || path.isAbsolute(entry)) return null;
+    return { root, entry: entry.split(path.sep).join('/') };
+  }
+
+  /**
+   * wpweb://<id>/<路径> 协议：把网页壁纸目录当成一个独立来源的小站点。
+   * 每张壁纸是自己的来源（与软件页面、别的壁纸都不同源）；入口 html 注入 WE 接口替身；
+   * 内容安全策略只许加载壁纸自己的文件（默认断网）。
+   */
+  async handleWeb(request: Request): Promise<Response> {
+    const notFound = () => new Response('Not found', { status: 404 });
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return notFound();
+    }
+    const id = url.hostname.toLowerCase();
+    if (!/^[a-f0-9]{16}$/.test(id)) return notFound();
+    const record = await this.ensureRecord(id);
+    const site = record ? this.webSite(record) : null;
+    if (!record || !site) return notFound();
+    let rel: string;
+    try {
+      rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || site.entry;
+    } catch {
+      return notFound();
+    }
+    const file = path.resolve(site.root, rel.replace(/\//g, path.sep));
+    const inside = path.relative(site.root, file);
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return notFound();
+    const ext = path.extname(file).toLowerCase();
+    const mime = WEB_MIME[ext];
+    if (!mime) return notFound();
+    const stat = await statSafe(file);
+    if (!stat || !stat.isFile()) return notFound();
+    const headers: Record<string, string> = {
+      'Content-Type': mime,
+      'Cache-Control': 'no-cache',
+      'Content-Security-Policy': WEB_WALLPAPER_CSP,
+      'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
     };
-    if (partial) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
-    if (request.method === 'HEAD') return new Response(null, { status: partial ? 206 : 200, headers });
-    const stream = fs.createReadStream(file, { start, end });
-    return new Response(Readable.toWeb(stream) as ReadableStream, { status: partial ? 206 : 200, headers });
+    if (normalizePath(file) === normalizePath(record.webEntry)) {
+      const manifest = await readProjectManifest(site.root);
+      const props = webUserProperties(manifest?.general?.properties, record.presetValues);
+      const html = injectWebShim(await fs.promises.readFile(file, 'utf8'), buildWebShim(props));
+      return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
+    }
+    return rangeResponse(request, file, stat.size, headers);
   }
 }

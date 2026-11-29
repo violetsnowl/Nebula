@@ -24,6 +24,12 @@ import {
 
 const COVER_MODE_KEY = 'music-nebula.bg-cover-mode.v2';
 
+function settingFromWallpaper(result: DesktopWallpaperSetResult): BackgroundSetting | null {
+  if (!('url' in result)) return null;
+  if (result.type === 'web') return { type: 'web', url: result.url, preview: result.preview };
+  return { type: result.type, url: result.url };
+}
+
 interface UseBackgroundOptions {
   /** 封面变化 key（由 App 传入播放器当前封面，仅用于重采样触发）。 */
   coverKey: string;
@@ -50,8 +56,9 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
     window.nebulaAPI!
       .wallpaperSet(id)
       .then((res) => {
-        if (cancelled || userPicked.current || !res.ok || !('url' in res.data)) return;
-        setBgSetting({ type: res.data.type, url: res.data.url });
+        if (cancelled || userPicked.current || !res.ok) return;
+        const next = settingFromWallpaper(res.data);
+        if (next) setBgSetting(next);
       })
       .catch(() => {});
     return () => {
@@ -86,9 +93,9 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
   }, []);
 
   const applyWallpaperResult = useCallback((result: DesktopWallpaperSetResult) => {
-    if ('url' in result && 'type' in result) {
+    const next = settingFromWallpaper(result);
+    if (next) {
       userPicked.current = true;
-      const next: BackgroundSetting = { type: result.type, url: result.url };
       setBgSetting(next);
       saveBackground(next);
     }
@@ -161,7 +168,15 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
         media.removeEventListener('loadeddata', sample);
       };
     }
-    const src = bgSetting.type === 'cover' ? coverKey : bgSetting.type === 'image' ? bgSetting.url : '';
+    // 网页壁纸读不到画面像素（与页面不同源），用它的预览图取色
+    const src =
+      bgSetting.type === 'cover'
+        ? coverKey
+        : bgSetting.type === 'image'
+          ? bgSetting.url
+          : bgSetting.type === 'web'
+            ? bgSetting.preview
+            : '';
     if (!src) {
       apply(NEUTRAL_ENV);
     } else {

@@ -130,5 +130,47 @@ assert.ok(set.unsupported && /MPEG-4/.test(set.reason));
   assert.equal(items[2].projectType, 'preset', '原壁纸不在本机保持预设');
 }
 
+// 6. 网页壁纸：属性合并、替身注入、wpweb 协议（入口注入、断网 CSP、越界 / 未知类型 404、预设取原壁纸目录）
+{
+  const { webUserProperties, injectWebShim, buildWebShim } = require('../dist-main/index.cjs');
+  const props = webUserProperties(
+    { speed: { type: 'slider', value: 1, min: 0 }, color: { type: 'color', value: '1 0 0' }, junk: 3 },
+    { speed: 2.5, extra: true, nothing: null },
+  );
+  assert.deepEqual(props, { speed: { type: 'slider', value: 2.5 }, color: { type: 'color', value: '1 0 0' }, extra: { value: true } });
+  const shim = buildWebShim({ t: { value: '</script><b>' } });
+  assert.ok(!shim.slice(8, -9).includes('</script>'), '属性值里的 </script> 要转义');
+  assert.match(injectWebShim('<html><head><title>x</title><script>a()</script></head></html>', '<S>'), /<head><S><title>/, '放在 head 最前面');
+  assert.match(injectWebShim('<HTML lang="zh"><body></body></HTML>', '<S>'), /^<HTML lang="zh"><S><body>/);
+  assert.equal(injectWebShim('plain', '<S>'), '<S>plain');
+
+  const site = path.join(dir, 'web-base');
+  const presetDir = path.join(dir, 'web-preset');
+  fs.mkdirSync(path.join(site, 'js'), { recursive: true });
+  fs.mkdirSync(presetDir, { recursive: true });
+  fs.writeFileSync(path.join(site, 'project.json'), JSON.stringify({ type: 'web', file: 'index.html', general: { properties: { speed: { type: 'slider', value: 1 } } } }));
+  fs.writeFileSync(path.join(site, 'index.html'), '<!doctype html><html><head><script>window.x=1</script></head><body></body></html>');
+  fs.writeFileSync(path.join(site, 'js', 'app.js'), 'console.log(1)');
+  fs.writeFileSync(path.join(site, 'evil.exe'), 'MZ');
+  fs.writeFileSync(path.join(dir, 'secret.txt'), 'nope');
+  const web = new WallpaperLibrary('');
+  web.snapshot = { at: Date.now(), items: [] };
+  web.index.set('aaaaaaaaaaaaaaaa', { id: 'aaaaaaaaaaaaaaaa', projectRoot: presetDir, baseRoot: site, media: '', preview: '', scenePackage: '', webEntry: path.join(site, 'index.html'), videoCodec: '', clipVersion: '', dependency: '1', presetValues: { speed: 9 } });
+  const set = await web.setBackground('aaaaaaaaaaaaaaaa');
+  assert.equal(set.type, 'web');
+  assert.equal(set.url, 'wpweb://aaaaaaaaaaaaaaaa/index.html');
+  const entry = await web.handleWeb(new Request(set.url));
+  assert.equal(entry.status, 200);
+  assert.match(entry.headers.get('content-security-policy'), /connect-src wpweb: data: blob:/, '默认断网');
+  const html = await entry.text();
+  assert.ok(html.indexOf('wallpaperRegisterAudioListener') < html.indexOf('window.x=1'), '替身在页面脚本之前');
+  assert.match(html, /"speed":\{"type":"slider","value":9\}/, '预设参数覆盖默认值');
+  assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/js/app.js'))).headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/evil.exe'))).status, 404, '未知类型不给');
+  assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/%2e%2e/secret.txt'))).status, 404, '不许出目录');
+  assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/..%5csecret.txt'))).status, 404, '反斜杠也不许出目录');
+  assert.equal((await web.handleWeb(new Request('wpweb://bbbbbbbbbbbbbbbb/index.html'))).status, 404);
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('wallpaper-regression ok');

@@ -17,6 +17,8 @@ export type BackgroundSetting =
   | { type: 'preset'; id: string }
   | { type: 'image'; url: string }
   | { type: 'video'; url: string }
+  /** 壁纸库的网页壁纸：url 是 wpweb://<id>/<入口>，在沙箱 iframe 里跑；preview 是取色用的预览图。 */
+  | { type: 'web'; url: string; preview: string }
   | { type: 'cover' };
 
 /** 封面背景渲染模式（docs/project/ARCHITECTURE.md：共享类型，BackgroundLayer 从 lib 取）。 */
@@ -28,12 +30,20 @@ const STORAGE_KEY = 'music-nebula.bg';
 
 /** 壁纸库媒体的地址前缀（wallpaper://media/<id>?token=…，口令每次启动都换）。 */
 const WALLPAPER_MEDIA = 'wallpaper://media/';
+/** 网页壁纸的地址前缀（wpweb://<id>/<入口>）。 */
+const WALLPAPER_WEB = 'wpweb://';
 
 /** 背景是不是壁纸库里的壁纸：是则返回壁纸 id。 */
 export function wallpaperIdOf(setting: BackgroundSetting): string {
-  if (setting.type !== 'image' && setting.type !== 'video') return '';
-  if (!setting.url.startsWith(WALLPAPER_MEDIA)) return '';
-  const id = setting.url.slice(WALLPAPER_MEDIA.length).split(/[?#/]/)[0] ?? '';
+  let rest = '';
+  if ((setting.type === 'image' || setting.type === 'video') && setting.url.startsWith(WALLPAPER_MEDIA)) {
+    rest = setting.url.slice(WALLPAPER_MEDIA.length);
+  } else if (setting.type === 'web' && setting.url.startsWith(WALLPAPER_WEB)) {
+    rest = setting.url.slice(WALLPAPER_WEB.length);
+  } else {
+    return '';
+  }
+  const id = rest.split(/[?#/]/)[0] ?? '';
   return /^[a-f0-9]{16}$/i.test(id) ? id.toLowerCase() : '';
 }
 
@@ -50,6 +60,7 @@ export function loadBackground(): BackgroundSetting {
       ) {
         return s;
       }
+      if (s.type === 'web' && typeof s.url === 'string' && wallpaperIdOf(s)) return { type: 'web', url: s.url, preview: '' };
       if (s.type === 'cover') return s;
     }
   } catch {
@@ -67,6 +78,11 @@ export function saveBackground(setting: BackgroundSetting): void {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: setting.type, url: `${WALLPAPER_MEDIA}${wallpaperId}` }));
       return;
     }
+    if (wallpaperId && setting.type === 'web') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: 'web', url: `${WALLPAPER_WEB}${wallpaperId}/` }));
+      return;
+    }
+    if (setting.type === 'web') return;
     // 大图 / 视频使用 objectURL，仅当前会话有效，不持久化
     if (setting.type === 'image' && !setting.url.startsWith('data:')) return;
     if (setting.type === 'video') return;

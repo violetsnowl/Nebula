@@ -129,6 +129,7 @@ export interface DesktopWallpaperItem {
 
 export type DesktopWallpaperSetResult =
   | { url: string; type: 'video' | 'image' }
+  | { url: string; type: 'web'; preview: string }
   | { unsupported: true; reason: string };
 
 export interface DesktopArtistRef {
@@ -305,6 +306,8 @@ export interface DesktopApi {
   wallpaperList: () => IpcResult<DesktopWallpaperItem[]>;
   wallpaperSet: (id: string) => IpcResult<DesktopWallpaperSetResult>;
   wallpaperSaveClip: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean; clipUrl: string }>;
+  /** 网页壁纸听声音用：主窗口的屏幕来源 id（取 Windows 系统回放音频），拿不到为 ''。 */
+  wallpaperLoopbackSource: () => Promise<string>;
   /** 内嵌页面弹窗（登录页 / 验证页）：主进程请求渲染进程画外壳，渲染进程回报正文区位置、用户关闭。 */
   onSheetOpen: (cb: (sheet: DesktopSheetOpen) => void) => () => void;
   onSheetClosed: (cb: (sheet: { id: number }) => void) => () => void;

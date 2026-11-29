@@ -1688,6 +1688,7 @@ function StageScene({ kind }: { kind: StageMode }) {
 
 /** Wallpaper Engine 方案卡：选了壁纸显示那张的预览图（壁纸库的 preview，取不到退回媒体本身），没选显示官方标志图。 */
 function WallpaperArt({ url, isImage }: { url: string | null; isImage: boolean }) {
+  // 媒体地址换成预览图地址；已经是预览图（网页壁纸）就原样用
   const preview = url ? url.replace('wallpaper://media/', 'wallpaper://preview/') : '';
   const [src, setSrc] = useState(preview);
   useEffect(() => setSrc(preview), [preview]);
@@ -1784,7 +1785,7 @@ export const AccountDock = memo(function AccountDock({
   const bgScheme: 'custom' | 'wallpaper' | 'cover' =
     bgSetting.type === 'cover'
       ? 'cover'
-      : bgSetting.type !== 'preset' && bgSetting.url.startsWith('wallpaper:')
+      : bgSetting.type === 'web' || (bgSetting.type !== 'preset' && bgSetting.url.startsWith('wallpaper:'))
         ? 'wallpaper'
         : 'custom';
   const bgInputRef = useRef<HTMLInputElement>(null);
@@ -1935,8 +1936,17 @@ export const AccountDock = memo(function AccountDock({
     onCoverMode(mode);
   };
 
-  const customMedia = bgScheme === 'custom' && bgSetting.type !== 'preset' && bgSetting.type !== 'cover' ? bgSetting : null;
-  const wallUrl = bgScheme === 'wallpaper' && bgSetting.type !== 'preset' && bgSetting.type !== 'cover' ? bgSetting.url : null;
+  const customMedia =
+    bgScheme === 'custom' && (bgSetting.type === 'image' || bgSetting.type === 'video') ? bgSetting : null;
+  // 网页壁纸没有媒体文件：方案卡显示它的预览图
+  const wallUrl =
+    bgScheme !== 'wallpaper'
+      ? null
+      : bgSetting.type === 'web'
+        ? bgSetting.preview || null
+        : bgSetting.type === 'image' || bgSetting.type === 'video'
+          ? bgSetting.url
+          : null;
   const chevDown = (
     <svg viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3.5 6l4.5 4.5L12.5 6" />

@@ -1,6 +1,7 @@
 import { BACKGROUND_PRESETS } from '../lib/backgrounds';
 import type { BackgroundSetting } from '../lib/backgrounds';
 import { Starfield } from './Starfield';
+import { WebWallpaper } from './WebWallpaper';
 
 import type { CoverBgMode } from '../lib/backgrounds';
 
@@ -33,6 +34,17 @@ export function BackgroundLayer({
     );
   }
   if (setting.type === 'cover') return null; // 封面背景由 App 换算为 image/preset 后传入
+  if (setting.type === 'web') {
+    return (
+      <div className="bg-layer">
+        <WebWallpaper url={setting.url} />
+        {/* 取色用：网页壁纸的画面读不到像素，用预览图（不显示）代替，取色逻辑照常找 .bg-media */}
+        {setting.preview && <img className="bg-media" src={setting.preview} crossOrigin="anonymous" alt="" hidden />}
+        <div className="bg-overlay-dark" />
+        <div className="bg-vignette" />
+      </div>
+    );
+  }
   // 壁纸库媒体来自 wallpaper:// 协议（与页面不同源）：要以 CORS 方式加载，取色画布才不会被污染
   const cors = setting.type !== 'preset' && setting.url.startsWith('wallpaper:') ? 'anonymous' : undefined;
   if (setting.type === 'image') {
