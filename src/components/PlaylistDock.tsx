@@ -45,7 +45,7 @@ interface PlaylistDockProps {
   /** 面板开 / 关：通知边缘感应钉住或解除。 */
   onPinChange: (open: boolean) => void;
   /** 外部打开某一页（首次启动空状态的「粘贴歌单链接」）：nonce 变化时打开 panel 页，focusInput 时聚焦链接输入框。 */
-  openRequest?: { panel: PanelId; focusInput?: boolean; nonce: number };
+  openRequest?: { panel: PanelId; focusInput?: boolean; recommendations?: boolean; nonce: number };
   mergedPlaylists?: MergedPlaylistSummary[];
   mergeBusy?: boolean;
   mergeError?: string;
@@ -57,6 +57,7 @@ interface PlaylistDockProps {
   onClearCurrentPlaylist?: () => void;
   onClearMergeFeedback?: () => void;
   onOpenRecommendation?: (meta: PlaylistMeta, tracks: DesktopTrack[]) => void;
+  onEnterFlow?: () => void;
 }
 
 export type PanelId = 'playlists' | 'import';
@@ -246,6 +247,7 @@ export const PlaylistDock = memo(function PlaylistDock({
   onClearCurrentPlaylist,
   onClearMergeFeedback,
   onOpenRecommendation,
+  onEnterFlow,
 }: PlaylistDockProps) {
   const [active, setActive] = useState<PanelId | null>(null);
   const lastRef = useRef<PanelId>('playlists');
@@ -260,6 +262,7 @@ export const PlaylistDock = memo(function PlaylistDock({
     if (!openRequest || openRequest.nonce === handledReq.current) return;
     handledReq.current = openRequest.nonce;
     setActive(openRequest.panel);
+    if (openRequest.recommendations) setNav({ view: 'list', prev: null, dir: 'back', entered: true });
     if (openRequest.focusInput) setFocusPending(true);
   }, [openRequest]);
   useEffect(() => {
@@ -425,8 +428,11 @@ export const PlaylistDock = memo(function PlaylistDock({
         </span>
       </div>
 
+      {active === 'playlists' && nav.view === 'list' && onEnterFlow && (
+        <button className={totalPlaylists + (mergedPlaylists?.length ?? 0) <= 2 ? 'flow-entry is-primary' : 'flow-entry'} type="button" onClick={() => { setActive(null); onEnterFlow(); }}>进入星流 <span aria-hidden="true">↗</span></button>
+      )}
       {active === 'playlists' && nav.view === 'list' && onOpenRecommendation && (
-        <ConstellationShelf accounts={accounts} onOpen={(meta, tracks) => {
+        <ConstellationShelf accounts={accounts} expandNonce={openRequest?.recommendations ? openRequest.nonce : undefined} onOpen={(meta, tracks) => {
           onOpenRecommendation(meta, tracks);
           setSel({ ...meta, trackCount: tracks.length });
           go('detail');

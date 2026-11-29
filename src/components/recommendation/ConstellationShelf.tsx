@@ -152,8 +152,9 @@ function SourceRow({ entry, isDaily, onOpen }: { entry: Source; isDaily: boolean
   );
 }
 
-export function ConstellationShelf({ accounts, onOpen }: { accounts: Record<string, AccountState>; onOpen: OpenPlaylist }) {
+export function ConstellationShelf({ accounts, onOpen, expandNonce }: { accounts: Record<string, AccountState>; onOpen: OpenPlaylist; expandNonce?: number }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (expandNonce !== undefined) setOpen(true); }, [expandNonce]);
   const row = (entry: Source, isDaily: boolean) => {
     const auth = accounts[entry[1]];
     return <SourceRow key={JSON.stringify([entry[0], auth?.loggedIn, auth?.nickname, auth?.avatarUrl, auth?.auth])}

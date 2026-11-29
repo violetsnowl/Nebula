@@ -38,3 +38,66 @@
   .rec-dust { display: none; }
   .rec-cover.is-gathering::before, .rec-cover.is-gathering img { animation: none; }
 }
+.app[data-flow] .stage-3d, .app[data-flow] .center-btn { visibility: hidden; pointer-events: none; }
+.app[data-flow]:not([data-ls]) .lyrics-intro { display: none; }
+.app[data-flow]:not([data-ls]) .empty-nebula { display: none; }
+.flow-stage {
+  position: absolute; inset: 0; z-index: 3;
+  --flow-size: clamp(136px, min(34vw, 43vh), 430px);
+  --flow-center: 39%;
+  color: var(--fg); overflow: hidden; outline: none;
+}
+.flow-depth { position: absolute; inset: 0; pointer-events: none; }
+.flow-orbit {
+  position: absolute; left: 50%; top: var(--flow-center); width: var(--flow-size); aspect-ratio: 1;
+  display: grid; place-items: center; transform-origin: center;
+  --flow-scale: calc(0.39 / max(1, var(--flow-depth)));
+  --flow-x: calc(var(--flow-ribbon) * min(39vw, 560px));
+  --flow-y: calc(-1 * min(26vh, var(--flow-lift) * 8vh));
+  translate: calc(-50% + var(--flow-x)) calc(-50% + var(--flow-y));
+  scale: var(--flow-scale); opacity: .64;
+  transition: translate 440ms cubic-bezier(.18,.82,.29,1), scale 440ms cubic-bezier(.18,.82,.29,1), opacity 300ms ease;
+}
+.flow-orbit[data-slot='0'] { z-index: 4; --flow-x: 0px; --flow-y: 0px; --flow-scale: 1; opacity: 1; }
+.flow-orbit[data-slot='1'] { z-index: 3; }
+.flow-orbit[data-slot='2'] { z-index: 2; }
+.flow-orbit[data-slot='-1'], .flow-orbit[data-slot='-2'] {
+  --flow-x: calc(-1 * min(39vw, 550px)); --flow-y: 21vh; --flow-scale: .55; opacity: 0;
+}
+.flow-orbit[data-slot='-2'] { --flow-y: 34vh; --flow-scale: .4; }
+.flow-orbit[data-slot='far'] { --flow-x: calc(var(--flow-ribbon) * min(29vw, 400px)); --flow-y: calc(-1 * min(32vh, var(--flow-lift) * 8vh)); }
+.flow-orbit img, .flow-signal { grid-area: 1 / 1; }
+.flow-orbit img {
+  width: 100%; height: 100%; object-fit: cover; border-radius: clamp(7px, 1vw, 14px);
+  opacity: 0; transition: opacity 270ms ease-out;
+}
+.flow-orbit[data-ready] img { opacity: 1; }
+.flow-signal { width: 16%; height: 16%; border-radius: 50%; background: currentColor; opacity: .6; transition: opacity 220ms ease-out; }
+.flow-orbit[data-ready] .flow-signal { opacity: 0; }
+.flow-orbit[data-slot='0']:not([data-ready]) .flow-signal { width: 5px; height: 5px; }
+.flow-stage[data-rest] .flow-orbit { transition: none; }
+.flow-exit, .flow-controls button, .flow-retry, .flow-source select, .flow-entry {
+  border: 0; background: none; color: var(--fg-2); font: inherit;
+}
+.flow-exit:hover, .flow-controls button:hover:enabled, .flow-retry:hover, .flow-source select:hover, .flow-entry:hover {
+  background: none; box-shadow: none; color: var(--fg);
+}
+.flow-exit { position: absolute; top: 56px; left: max(28px, 3vw); padding: 5px 0; font-size: 14px; }
+.flow-current { position: absolute; top: calc(var(--flow-center) + var(--flow-size) / 2 + 14px); left: 12%; right: 12%; text-align: center; pointer-events: none; }
+.flow-current h2 { font-size: clamp(20px, 2.6vw, 43px); margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flow-current p { margin: 6px 0 0; color: var(--fg-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flow-footer { position: absolute; inset: auto 20px 87px; text-align: center; font-size: 12px; color: var(--fg-2); }
+.flow-status { color: var(--fg-3s); min-height: 1.4em; margin: 0 0 4px; }
+.flow-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.flow-controls button { font-size: 16px; width: 30px; height: 28px; }
+.flow-controls button:disabled { opacity: .35; }
+.flow-source select { color-scheme: dark; }
+.flow-retry { padding: 4px 8px; }
+.flow-entry { padding: 4px 0; text-align: left; font-size: 13px; }
+.flow-entry.is-primary { color: var(--fg-row); font-weight: 650; }
+.flow-entry.is-primary:hover { color: var(--fg); }
+@starting-style {
+  .flow-orbit[data-slot='far'] { opacity: 0; }
+}
+@media (max-height: 540px) { .flow-stage { --flow-center: 35%; --flow-size: min(31vh,35vw); } }
+@media (prefers-reduced-motion: reduce) { .flow-orbit, .flow-orbit img, .flow-signal { transition: none; } }

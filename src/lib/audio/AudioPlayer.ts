@@ -79,6 +79,7 @@ class AudioPlayer {
   /** 下一首音源解析好时的通知（歌词预取用，#198）。 */
   private upcomingListeners = new Set<(track: Track) => void>();
   private queue: Track[] = [];
+  private flowNavigation: ((step: -1 | 1, automatic?: boolean) => void) | null = null;
   /** 当前播放顺序（queue 下标序列）：顺序模式为恒等序，随机模式为 Fisher-Yates 洗牌序。 */
   private order: number[] = [];
   /** 在 order 中的当前位置。 */
@@ -294,6 +295,25 @@ class AudioPlayer {
     this.loadAtOrder(0);
   }
 
+  setFlowNavigation(navigate: ((step: -1 | 1, automatic?: boolean) => void) | null): void {
+    this.flowNavigation = navigate;
+  }
+
+  playFlowTrack(track: Track): void {
+    this.transientBackup ??= { queue: this.queue, order: [...this.order], pos: this.pos };
+    this.queue = [track];
+    this.order = [0];
+    this.pos = 0;
+    this.failStreak = 0;
+    this.consecutiveSkips = 0;
+    this.loadTrack(track);
+  }
+
+  pauseFlowTrack(id: number): void {
+    if (this.state.song?.id !== id) return;
+    if (this.wantsPlay) this.toggle();
+  }
+
   /**
    * 换歌单但不打断当前播放（2026-11-14 用户确认）：新歌单成为播放队列，位置停在第一首之前（pos = -1）。
    * 当前这首继续播（暂停着就继续暂停）；它播完、出错跳过，或用户点「下一首」时，从新歌单第一首接上，
@@ -507,6 +527,7 @@ class AudioPlayer {
   }
 
   next(): void {
+    if (this.flowNavigation) { this.flowNavigation(1); return; }
     if (this.transientBackup) {
       const b = this.transientBackup;
       this.transientBackup = null;
@@ -533,6 +554,7 @@ class AudioPlayer {
   }
 
   prev(): void {
+    if (this.flowNavigation) { this.flowNavigation(-1); return; }
     if (!this.queue.length) return;
     // 当前曲是换歌单前留下的那首：没有「上一首」，回到它的开头
     if (this.pos < 0) {
@@ -893,6 +915,7 @@ class AudioPlayer {
     if (this.state.song?.trial) { this.endTrial(); return; }
     this.state.playing = false;
     this.emit();
+    if (this.flowNavigation) { this.flowNavigation(1, true); return; }
     if (this.mode === 'repeat-one' && !this.transientBackup && this.pos >= 0) {
       if (this.state.song && !this.expired(this.state.song)) { this.el.currentTime=0;this.playCurrent(this.generation); }
       else if (this.state.song) this.loadTrack(this.state.song);

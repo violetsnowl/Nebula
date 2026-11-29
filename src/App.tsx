@@ -37,6 +37,8 @@ import { usePlaylistImport, type ImportCommit } from './hooks/playlistImport/use
 import { useMergedPlaylists } from './hooks/playlistImport/useMergedPlaylists';
 import type { MergeSourceRef, PlaylistMeta } from './lib/playlistTypes';
 import { useRecommendationGate } from './hooks/recommendation/useRecommendationGate';
+import { useRecommendationFlow } from './hooks/recommendation/useRecommendationFlow';
+import { RecommendationStage } from './components/recommendation/RecommendationStage';
 import { useOverlays } from './hooks/overlays/useOverlays';
 import { useLyrics } from './hooks/lyrics/useLyrics';
 import { useBackground } from './hooks/background/useBackground';
@@ -124,6 +126,10 @@ export default function App() {
   // ---------- 歌单/导入领域（组合层接线） ----------
   const playlist = usePlaylist();
   const recommendation = useRecommendationGate();
+  const flow = useRecommendationFlow(recommendation.enabled);
+  const enterFlow = useCallback(() => flow.open(accounts.netease?.loggedIn ? 'netease-fm'
+    : accounts.qq?.loggedIn ? 'qq-radio' : accounts.bodian?.loggedIn ? 'bodian-recommend' : 'netease-fm'), [accounts, flow.open]);
+
   // 转发 ref：打破 TDZ，保持 hook 调用顺序稳定（resetImportState / beginImport 在其后定义）
   const sessionStartRef = useRef<() => void>(() => {});
   const commitRef = useRef<(c: ImportCommit) => void>(() => {});
@@ -135,6 +141,7 @@ export default function App() {
   });
   const { complete: completeImport } = importer;
   const merged = useMergedPlaylists();
+  const fewPlaylists = Object.values(accounts).reduce((count, account) => count + (account.loggedIn ? account.playlists.length : 0), 0) + merged.mergedPlaylists.length <= 2;
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   // 内嵌登录 / 验证弹窗（第三方页面叠在弹窗里，见 LoginSheet）：打开时和其他全局弹窗一样不进入聆听
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
@@ -299,7 +306,7 @@ export default function App() {
   // 聆听中悬停态由 CSS 压回普通态（.app[data-lk] .music-card.is-hovered），一动鼠标自然恢复。
   // 侧栏 / 设置 / 顶部搜索面板开着、鼠标不动也算静止（#125，用户确认）；在搜索框里打字由引擎的输入框判断挡住
   const listenBlocked = !!contextMenu || !!infoModal || wallpaperOpen || loginSheetOpen || importing;
-  const exitListen = useListenMode(appRef, listenConfig, listenBlocked, nowPlayingOpen);
+  const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view, nowPlayingOpen);
 
   /** 全网搜索点播：仅播放该曲，不影响当前队列；播完自动接回歌单（playTransient）。 */
   const handlePlayNetworkSong = useCallback((track: Track) => {
@@ -308,7 +315,7 @@ export default function App() {
 
   // 会话记忆：导入歌单 + 当前播放歌曲（退出后重开自动恢复；超大整合歌单写入失败时降级仅存 mergedId）
   useEffect(() => {
-    if (!songs.length || songs[0]?.source === 'demo' || playlist.currentPlaylist?.recommendation) return;
+    if (!songs.length || songs[0]?.source === 'demo' || playlist.currentPlaylist?.recommendation || (playerState.song?.id ?? 0) <= -10000) return;
     const song = playerState.song;
     // 当前歌是否就是歌单里的那一首（曲目 id = 曲库下标；插播歌 / 换歌单后留下的那首不在歌单里）
     const listed =
@@ -388,10 +395,11 @@ export default function App() {
   };
 
   const openRecommendation = useCallback((meta: PlaylistMeta, tracks: DesktopTrack[]) => {
+    flow.close();
     resetImportState();
     playlist.setCurrent(meta);
     beginImport(meta.name, tracks.map((track, index) => toFrontendTrack(track, index)));
-  }, [beginImport, playlist.setCurrent, resetImportState]);
+  }, [beginImport, flow.close, playlist.setCurrent, resetImportState]);
 
   useEffect(() => {
     audioPlayer.retryResolver = resolveTrackForPlay;
@@ -481,10 +489,14 @@ export default function App() {
   }, [showPanel]);
   /** 空状态「粘贴歌单链接」：左侧 Dock 的「导入」页 + 输入框聚焦。 */
   const [playlistDockRequest, setPlaylistDockRequest] = useState<
-    { panel: 'import'; focusInput: boolean; nonce: number } | undefined
+    { panel: 'import' | 'playlists'; focusInput?: boolean; recommendations?: boolean; nonce: number } | undefined
   >(undefined);
   const handleEmptyPasteLink = useCallback(() => {
     setPlaylistDockRequest((r) => ({ panel: 'import', focusInput: true, nonce: (r?.nonce ?? 0) + 1 }));
+    showPanel('left');
+  }, [showPanel]);
+  const handleEmptyConstellation = useCallback(() => {
+    setPlaylistDockRequest((request) => ({ panel: 'playlists', recommendations: true, nonce: (request?.nonce ?? 0) + 1 }));
     showPanel('left');
   }, [showPanel]);
 
@@ -582,8 +594,13 @@ export default function App() {
           data-no-song={playerState.song ? undefined : ''}
           data-empty={emptyPhase === 'off' ? undefined : emptyPhase}
           data-ls={nowPlayingOpen ? '' : undefined}
+          data-flow={flow.view ? '' : undefined}
         >
       <BackgroundLayer setting={effectiveBgSetting} coverMode={bgSetting.type === 'cover' ? bgCoverMode : undefined} />
+      {flow.view && <RecommendationStage view={flow.view}
+        playing={(playerState.playing || playerState.loading) && flow.view.entries[flow.view.cursor]?.playbackId === playerState.song?.id}
+        hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
+        open={flow.open} close={flow.close} move={flow.move} />}
 
       {!uiHideLyrics && (
         <LyricsLayer
@@ -648,6 +665,8 @@ export default function App() {
         onLogin={handleEmptyLogin}
         onPasteLink={handleEmptyPasteLink}
         onLocal={importer.openLocal}
+        onFlow={recommendation.enabled && fewPlaylists ? enterFlow : undefined}
+        onConstellation={handleEmptyConstellation}
       />
 
       <TopBar
@@ -731,6 +750,7 @@ export default function App() {
         onClearCurrentPlaylist={handleClearCurrentPlaylist}
         onClearMergeFeedback={merged.clearMergeFeedback}
         onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
+        onEnterFlow={recommendation.enabled ? enterFlow : undefined}
       />
 
       <button ref={centerRef} className="center-btn glass-g2" onClick={handleReset} aria-label="回到中心" data-tip="回到中心">
