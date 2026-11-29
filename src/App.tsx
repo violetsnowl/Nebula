@@ -26,7 +26,7 @@ import { generateTracks, isDemoNebulaEnabled } from './lib/catalog';
 import type { Track } from './lib/catalog';
 import { EmptyNebula, useEmptyPhase } from './components/EmptyNebula';
 import { mulberry32 } from './lib/rng';
-import { hasDesktopAPI, streamTrack, toBackendTrack, type DesktopTrack } from './lib/playlist/ipcClient';
+import { hasDesktopAPI, streamTrack, toBackendTrack, toFrontendTrack, type DesktopTrack } from './lib/playlist/ipcClient';
 import { loadPlaybackSources, resolveTrackForPlay, selectPlaybackSource, selectQuality } from './lib/audio/desktopPlayback';
 import type { DesktopWallpaperItem, DesktopWallpaperSetResult } from './lib/playlist/ipcClient';
 import { preferredQuality } from './lib/preferences';
@@ -35,7 +35,8 @@ import { useLibrary } from './hooks/library/useLibrary';
 import { usePlaylist } from './hooks/playlist/usePlaylist';
 import { usePlaylistImport, type ImportCommit } from './hooks/playlistImport/usePlaylistImport';
 import { useMergedPlaylists } from './hooks/playlistImport/useMergedPlaylists';
-import type { MergeSourceRef } from './lib/playlistTypes';
+import type { MergeSourceRef, PlaylistMeta } from './lib/playlistTypes';
+import { useRecommendationGate } from './hooks/recommendation/useRecommendationGate';
 import { useOverlays } from './hooks/overlays/useOverlays';
 import { useLyrics } from './hooks/lyrics/useLyrics';
 import { useBackground } from './hooks/background/useBackground';
@@ -122,6 +123,7 @@ export default function App() {
   } = useAccounts();
   // ---------- 歌单/导入领域（组合层接线） ----------
   const playlist = usePlaylist();
+  const recommendation = useRecommendationGate();
   // 转发 ref：打破 TDZ，保持 hook 调用顺序稳定（resetImportState / beginImport 在其后定义）
   const sessionStartRef = useRef<() => void>(() => {});
   const commitRef = useRef<(c: ImportCommit) => void>(() => {});
@@ -306,7 +308,7 @@ export default function App() {
 
   // 会话记忆：导入歌单 + 当前播放歌曲（退出后重开自动恢复；超大整合歌单写入失败时降级仅存 mergedId）
   useEffect(() => {
-    if (!songs.length || songs[0]?.source === 'demo') return;
+    if (!songs.length || songs[0]?.source === 'demo' || playlist.currentPlaylist?.recommendation) return;
     const song = playerState.song;
     // 当前歌是否就是歌单里的那一首（曲目 id = 曲库下标；插播歌 / 换歌单后留下的那首不在歌单里）
     const listed =
@@ -384,6 +386,12 @@ export default function App() {
     }
     beginImport(c.adapterName, c.tracks, c.simulated, c.note);
   };
+
+  const openRecommendation = useCallback((meta: PlaylistMeta, tracks: DesktopTrack[]) => {
+    resetImportState();
+    playlist.setCurrent(meta);
+    beginImport(meta.name, tracks.map((track, index) => toFrontendTrack(track, index)));
+  }, [beginImport, playlist.setCurrent, resetImportState]);
 
   useEffect(() => {
     audioPlayer.retryResolver = resolveTrackForPlay;
@@ -722,6 +730,7 @@ export default function App() {
         onDeleteMerged={merged.deleteMerged}
         onClearCurrentPlaylist={handleClearCurrentPlaylist}
         onClearMergeFeedback={merged.clearMergeFeedback}
+        onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
       />
 
       <button ref={centerRef} className="center-btn glass-g2" onClick={handleReset} aria-label="回到中心" data-tip="回到中心">
@@ -740,7 +749,7 @@ export default function App() {
 
       {/* 开发者工具：歌词来源面板（默认隐藏，Ctrl+Shift+L 开关） */}
       <LyricSourceProbe info={lyricDebugInfo} />
-      <SpaceLabPanel songCount={songs.length} />
+      <SpaceLabPanel songCount={songs.length} recommendation={recommendation} />
 
       <PlayerSurface variant="compact">
         <BottomPlayer

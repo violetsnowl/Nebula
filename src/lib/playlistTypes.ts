@@ -36,4 +36,6 @@ export interface PlaylistMeta {
   covers?: string[];
   sources?: MergeSourceRef[];
   dedupCount?: number;
+  recommendation?: true;
+  playbackHints?: Array<'needs-fallback' | 'unplayable' | null>;
 }

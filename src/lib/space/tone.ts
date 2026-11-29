@@ -112,19 +112,27 @@ function toneOfImage(img: HTMLImageElement): Tone | null {
   return [sL / sw, sa / sw, sb / sw];
 }
 
-function sampleTone(url: string): Promise<Tone | null> {
+export function sampleTone(url: string, signal?: AbortSignal): Promise<Tone | null> {
   return new Promise((resolve) => {
     const img = new Image();
+    const settle = (tone: Tone | null) => {
+      signal?.removeEventListener('abort', abort);
+      img.onload = img.onerror = null;
+      resolve(tone);
+    };
+    const abort = () => { settle(null); img.removeAttribute('src'); };
+    if (signal?.aborted) return settle(null);
+    signal?.addEventListener('abort', abort, { once: true });
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
     img.onload = () => {
       try {
-        resolve(toneOfImage(img));
+        settle(toneOfImage(img));
       } catch {
-        resolve(null); // 跨域被拦（画布被污染）时拿不到像素
+        settle(null); // 跨域被拦（画布被污染）时拿不到像素
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => settle(null);
     img.src = thumbUrl(url);
   });
 }

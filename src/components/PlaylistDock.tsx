@@ -3,6 +3,7 @@ import type { AccountState } from '../lib/accounts';
 import type { Track } from '../lib/catalog';
 import {
   hasDesktopAPI,
+  type DesktopTrack,
   type DesktopMergedPlaylistResponse,
 } from '../lib/playlist/ipcClient';
 import type { MergeSourceRef, MergedPlaylistSummary, PlaylistMeta } from '../lib/playlistTypes';
@@ -11,6 +12,7 @@ import type { ImportStatus } from './ImportBar';
 import { DOCK_PLATFORM_ORDER, platformMeta } from './platforms';
 import { SideDock } from './dock/SideDock';
 import { IconChevronLeft, IconChevronRight, IconFolder } from './icons';
+import { ConstellationShelf } from './recommendation/ConstellationShelf';
 import './dock/left-panel.css';
 
 interface MergeCallbackResult {
@@ -54,6 +56,7 @@ interface PlaylistDockProps {
   onDeleteMerged?: (id: string) => Promise<boolean>;
   onClearCurrentPlaylist?: () => void;
   onClearMergeFeedback?: () => void;
+  onOpenRecommendation?: (meta: PlaylistMeta, tracks: DesktopTrack[]) => void;
 }
 
 export type PanelId = 'playlists' | 'import';
@@ -65,6 +68,7 @@ interface SelectedPlaylist {
   id: string;
   name: string;
   cover: string;
+  recommendation?: true;
   trackCount: number;
   covers?: string[];
   sources?: MergeSourceRef[];
@@ -133,12 +137,14 @@ const SongRow = memo(function SongRow({
   song,
   index,
   current,
+  needsFallback,
   onPlay,
   onContextMenu,
 }: {
   song: Track;
   index: number;
   current: boolean;
+  needsFallback?: boolean;
   onPlay: (index: number) => void;
   onContextMenu: (e: React.MouseEvent, track: Track) => void;
 }) {
@@ -160,7 +166,7 @@ const SongRow = memo(function SongRow({
       <Cover src={song.cover} className="cv" />
       <span className="t">
         <b>{song.title}</b>
-        <small>{song.artist}</small>
+        <small>{song.artist}{needsFallback ? ' · 需换源' : ''}</small>
       </span>
     </div>
   );
@@ -239,6 +245,7 @@ export const PlaylistDock = memo(function PlaylistDock({
   onDeleteMerged,
   onClearCurrentPlaylist,
   onClearMergeFeedback,
+  onOpenRecommendation,
 }: PlaylistDockProps) {
   const [active, setActive] = useState<PanelId | null>(null);
   const lastRef = useRef<PanelId>('playlists');
@@ -417,6 +424,14 @@ export const PlaylistDock = memo(function PlaylistDock({
           </button>
         </span>
       </div>
+
+      {active === 'playlists' && nav.view === 'list' && onOpenRecommendation && (
+        <ConstellationShelf accounts={accounts} onOpen={(meta, tracks) => {
+          onOpenRecommendation(meta, tracks);
+          setSel({ ...meta, trackCount: tracks.length });
+          go('detail');
+        }} />
+      )}
 
       {loggedIn.length > 0 && (
         <div className="chips">
@@ -873,7 +888,7 @@ export const PlaylistDock = memo(function PlaylistDock({
               </div>
             );
           })()}
-          {!isMergedSel && ready && songs.length > 0 && songs.length < 80 && canMerge && (
+          {!sel.recommendation && !isMergedSel && ready && songs.length > 0 && songs.length < 80 && canMerge && (
             <div className="hint-inline">
               <span>曲库偏小，可整合多个歌单丰富星云与穿行</span>
               <button
@@ -899,6 +914,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                   song={song}
                   index={i}
                   current={isPlayingTrack(song)}
+                  needsFallback={currentPlaylist?.playbackHints?.[i] === 'needs-fallback'}
                   onPlay={onPlaySongFromList}
                   onContextMenu={onSongContextMenu}
                 />
