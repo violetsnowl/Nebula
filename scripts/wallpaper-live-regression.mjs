@@ -56,6 +56,7 @@ function makePkg(file, scene) {
 
 // 2. 静音副本：只改 scene.json 那段字节，别的条目原样；无声场景用原文件；结果缓存
 const calls = [];
+const parks = [];
 const live = new WallpaperEngineLive({
   cacheDir: path.join(dir, 'cache'),
   findWindowSource: async (title) => (title.startsWith('NebulaWE-') ? 'window:123:0' : ''),
@@ -65,6 +66,7 @@ const live = new WallpaperEngineLive({
     return '';
   },
   verify: async (exe) => exe.endsWith('good.exe'),
+  park: async (hwnd, x, y) => (parks.push([hwnd, x, y]), true),
 });
 {
   const loud = path.join(dir, 'loud');
@@ -108,7 +110,8 @@ const live = new WallpaperEngineLive({
   const open = calls.find((a) => a[1] === 'openWallpaper');
   assert.deepEqual(open.slice(open.indexOf('-playInWindow'), open.indexOf('-playInWindow') + 2), ['-playInWindow', 'NebulaWE-bbbbbbbbbbbbbbbb']);
   assert.ok(open.includes('-borderless'));
-  assert.equal(open[open.indexOf('-x') + 1], '-3000', '放在屏幕外');
+  assert.equal(open[open.indexOf('-x') + 1], '0', 'WE 不接受负坐标，先开在 0,0');
+  assert.deepEqual(parks[0], ['123', -3000, 0], '窗口出来后按来源里的句柄挪走');
   calls.length = 0;
   await live.start('aaaaaaaaaaaaaaaa', 'C:/good.exe', loud, path.join(loud, 'scene.pkg'));
   assert.deepEqual(calls[0], ['-control', 'closeWallpaper', '-location', 'NebulaWE-bbbbbbbbbbbbbbbb'], '启动新的先关旧的');

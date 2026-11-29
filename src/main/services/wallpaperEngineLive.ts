@@ -22,7 +22,7 @@ export interface LiveTarget {
   /** WE 窗口（也就是采集画面）的像素尺寸。 */
   width: number;
   height: number;
-  /** 窗口放在所有屏幕之外的位置。 */
+  /** 窗口挪到的位置：所有屏幕的右下角，只留 1 像素在屏幕内。 */
   x: number;
   y: number;
 }
@@ -47,6 +47,29 @@ export interface LiveOptions {
   exec?: (file: string, args: string[]) => Promise<string>;
   /** 测试用：替换签名核对。 */
   verify?: (exe: string) => Promise<boolean>;
+  /** 测试用：替换「把窗口挪走」。 */
+  park?: (hwnd: string, x: number, y: number) => Promise<boolean>;
+}
+
+/**
+ * 把 WE 窗口挪到 (x, y)（主进程算的是所有屏幕右下角，只留 1 像素在屏幕内，WE 仍认为窗口可见、照常渲染），
+ * 并放到最底层、不抢焦点。WE 不接受负的 -x / -y，窗口会被放在 (0, 0)，压在软件下面：
+ * 鼠标经过时系统把指针画进采集画面，背景里就多出一个延迟的鼠标（2026-11-29 用户实测）。
+ */
+function defaultPark(hwnd: string, x: number, y: number): Promise<boolean> {
+  const script = [
+    'Add-Type -Namespace NebulaWE -Name U -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);\';',
+    // SWP_NOSIZE 0x1 | SWP_NOACTIVATE 0x10 ；HWND_BOTTOM = 1
+    '[NebulaWE.U]::SetWindowPos([IntPtr][long]$env:NEBULA_HWND, [IntPtr]1, [int]$env:NEBULA_X, [int]$env:NEBULA_Y, 0, 0, 0x11)',
+  ].join(' ');
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 15_000, env: { ...process.env, NEBULA_HWND: hwnd, NEBULA_X: String(x), NEBULA_Y: String(y) } },
+      (error, stdout) => resolve(!error && /True/i.test(String(stdout))),
+    );
+  });
 }
 
 export class LiveError extends Error {
@@ -281,8 +304,9 @@ export class WallpaperEngineLive {
       '-playInWindow', title,
       '-width', String(width),
       '-height', String(height),
-      '-x', String(Math.round(t.x)),
-      '-y', String(Math.round(t.y)),
+      // WE 不接受负坐标，先开在 (0, 0)，窗口出来后再挪走（见 defaultPark）
+      '-x', '0',
+      '-y', '0',
       '-borderless',
     ]);
     // 窗口出现一般 1–3 秒
@@ -296,6 +320,9 @@ export class WallpaperEngineLive {
       await this.close(exe, title);
       throw new LiveError('no-window', 'Wallpaper Engine 没有打开场景窗口');
     }
+    // 来源 id 是 window:<hwnd>:0；把窗口挪到屏幕角落外，避免鼠标指针被画进画面
+    const hwnd = /^window:(\d+):/.exec(sourceId)?.[1] ?? '';
+    if (hwnd) await (this.opts.park ?? defaultPark)(hwnd, Math.round(t.x), Math.round(t.y)).catch(() => false);
     this.active = { id, title, sourceId, width, height };
     this.activeExe = exe;
     return this.active;

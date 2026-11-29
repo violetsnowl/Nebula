@@ -654,10 +654,11 @@ app.whenReady().then(async () => {
       return sources.find((s) => s.name === title)?.id ?? '';
     },
     target: () => {
-      // 采集尺寸 = 主窗口内容区的物理像素（长边上限 3840），窗口放在所有屏幕左边之外
+      // 采集尺寸 = 主窗口内容区的物理像素（长边上限 3840）；窗口挪到所有屏幕右下角之外，只留 1 像素在屏幕内
+      // （SetWindowPos 用物理像素：按各屏缩放换算右下角）
       const displays = screen.getAllDisplays();
-      const minX = Math.min(...displays.map((d) => d.bounds.x));
-      const minY = Math.min(...displays.map((d) => d.bounds.y));
+      const right = Math.max(...displays.map((d) => Math.round((d.bounds.x + d.bounds.width) * (d.scaleFactor || 1))));
+      const bottom = Math.max(...displays.map((d) => Math.round((d.bounds.y + d.bounds.height) * (d.scaleFactor || 1))));
       const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
       const bounds = win ? win.getContentBounds() : screen.getPrimaryDisplay().bounds;
       const scale = (win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()).scaleFactor || 1;
@@ -666,7 +667,7 @@ app.whenReady().then(async () => {
       const k = Math.min(1, 3840 / Math.max(width, height));
       width = Math.round(width * k);
       height = Math.round(height * k);
-      return { width, height, x: minX - width - 400, y: minY };
+      return { width, height, x: right - 1, y: bottom - 1 };
     },
   });
   void wallpaperLive.closeStale();
