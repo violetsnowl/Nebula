@@ -1,6 +1,7 @@
 import { kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
 import { mapKugouRecommendation, mapNeteaseRecommendation, mapQqRecommendation } from './recommendationTracks';
 import type { HttpClient } from '../http';
+import type { AppleMusicClient } from '../adapters/applemusicAdapter';
 import { callNcmModule } from '../ncm/ncmApi';
 import { cleanMetadataText } from '../parsers/metadataText';
 import type { PlaylistSummary, Track } from '../types';
@@ -52,8 +53,12 @@ export function kugouRecommendationDate(value: unknown): string | undefined {
   return undefined;
 }
 
-export function createConstellationReader(http: HttpClient): ConstellationReader {
+export function createConstellationReader(http: HttpClient, apple?: AppleMusicClient): ConstellationReader {
   return async (source, cookie, date, calendarDate) => {
+    if (source === 'applemusic-mixes') {
+      if (!apple) throw new Error('Apple Music 页面桥未连接');
+      return { kind: 'playlists', playlists: await apple.personalMixes() };
+    }
     if (source === 'netease-daily') {
       const body = await readNeteaseRecommendation('recommend_songs', cookie);
       return { kind: 'tracks', tracks: tracks(body?.data?.dailySongs, mapNeteaseRecommendation) };

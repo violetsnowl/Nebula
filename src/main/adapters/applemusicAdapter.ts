@@ -70,6 +70,8 @@ export interface AppleMusicResource {
   attributes?: {
     name?: string;
     artistName?: string;
+    playlistType?: string;
+    nextUpdateDate?: string;
     albumName?: string;
     curatorName?: string;
     durationInMillis?: number;
@@ -93,6 +95,7 @@ export interface AppleMusicResource {
   relationships?: {
     catalog?: { data?: Array<{ id?: string; attributes?: { isrc?: string } }> };
     tracks?: { data?: AppleMusicResource[] };
+    contents?: { href?: string; data?: AppleMusicResource[] };
   };
 }
 export interface AppleMusicResponse {
@@ -263,7 +266,48 @@ export class AppleMusicClient {
   }
 
   async catalogPlaylistTracks(storefront: string, id: string): Promise<AppleMusicResource[]> {
-    return this.paged(`/v1/catalog/${catalogStorefront(storefront)}/playlists/${segment(id, '歌单 ID')}/tracks`, {}, APPLEMUSIC_TRACK_MAX_PAGES);
+    return this.followNext(`/v1/catalog/${catalogStorefront(storefront)}/playlists/${segment(id, '歌单 ID')}/tracks`, APPLEMUSIC_TRACK_MAX_PAGES);
+  }
+
+  private async followNext(path: string, maxPages: number): Promise<AppleMusicResource[]> {
+    const rows: AppleMusicResource[] = [];
+    let query: Record<string, string> | undefined;
+    let offset = 0;
+    for (let page = 0; page < maxPages; page++) {
+      const result = await this.request(path, query);
+      rows.push(...(result.data ?? []));
+      if (!result.next) break;
+      const next = new URL(result.next, 'https://api.music.apple.com');
+      const nextOffset = appleNextOffset(next.href);
+      if (next.origin !== 'https://api.music.apple.com' || next.username || next.password || next.hash || next.pathname !== path ||
+        nextOffset === null || nextOffset <= offset || next.searchParams.getAll('offset').length !== 1 ||
+        [...next.searchParams].some(([key, value]) => !['offset', 'limit', 'l'].includes(key) || next.searchParams.getAll(key).length !== 1 || !/^[\w-]{1,24}$/.test(value))) {
+        throw new Error('Apple Music 续页地址不合法');
+      }
+      offset = nextOffset;
+      query = Object.fromEntries(next.searchParams);
+    }
+    return rows;
+  }
+
+  async personalMixes(): Promise<PlaylistSummary[]> {
+    const groups = await this.followNext('/v1/me/recommendations', 4);
+    const mixes = new Map<string, PlaylistSummary>();
+    for (const group of groups) {
+      const id = group.id;
+      if (!id || !/^[\w.-]{1,200}$/.test(id) || id.includes('..')) continue;
+      const relation = group.relationships?.contents;
+      const path = `/v1/me/recommendations/${id}/contents`;
+      if (relation?.href !== path || !relation.data?.some(ref => ref.type === 'playlists')) continue;
+      for (const row of await this.followNext(path, 4)) {
+        const match = row.href?.match(/^\/v1\/catalog\/([a-z]{2})\/playlists\/(pl\.[\w.-]+)$/);
+        const name = row.attributes?.name;
+        if (!match || match[2].includes('..') || row.type !== 'playlists' || row.attributes?.playlistType !== 'personal-mix' || !name) continue;
+        const id = `${match[1]}:${match[2]}`;
+        mixes.set(id, { id, name, cover: appleArtworkUrl(row.attributes.artwork?.url, 500), trackCount: row.attributes.trackCount ?? 0 });
+      }
+    }
+    return [...mixes.values()];
   }
 
   /**

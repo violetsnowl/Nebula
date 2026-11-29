@@ -7,6 +7,7 @@ import type { PlaylistSummary, Track } from '../types';
 export const constellationSources = {
   'netease-daily': 'netease', 'netease-playlists': 'netease',
   'qq-daily': 'qq', 'qq-radar': 'qq', 'kugou-daily': 'kugou',
+  'applemusic-mixes': 'applemusic',
 } as const;
 export type ConstellationSource = keyof typeof constellationSources;
 export type RecommendationPlatform = typeof constellationSources[ConstellationSource];
@@ -68,10 +69,10 @@ export class RecommendationSnapshots {
       const platform = constellationSources[source];
       const cookie = cookies.getHeader(platform);
       const entry = saved[source];
-      if (cookie && entry?.account === recommendationAccountKey(cookie) && entry.snapshot?.source === source) this.latest[source] = entry;
+      if (cookie && entry?.account === this.accountKey(platform, cookie) && entry.snapshot?.source === source) this.latest[source] = entry;
     }
     cookies.onChange(platform => {
-      if (platform !== 'netease' && platform !== 'qq' && platform !== 'kugou') return;
+      if (platform !== 'netease' && platform !== 'qq' && platform !== 'kugou' && platform !== 'applemusic') return;
       this.generation.set(platform, (this.generation.get(platform) ?? 0) + 1);
       for (const source of Object.keys(constellationSources) as ConstellationSource[]) {
         if (constellationSources[source] !== platform) continue;
@@ -86,11 +87,15 @@ export class RecommendationSnapshots {
     try { writeRecommendationFile(this.file, this.latest); } catch { console.warn('[Recommendation] 快照未能写入磁盘'); }
   }
 
+  private accountKey(platform: RecommendationPlatform, cookie: string): string {
+    return recommendationAccountKey(platform === 'applemusic' ? `${cookie}:${this.cookies.get(platform)?.updatedAt ?? ''}` : cookie);
+  }
+
   async get(source: ConstellationSource): Promise<ConstellationResult> {
     const platform = constellationSources[source];
     const cookie = this.cookies.getHeader(platform);
     if (!cookie) return { status: 'notLoggedIn' };
-    const account = recommendationAccountKey(cookie);
+    const account = this.accountKey(platform, cookie);
     const generation = this.generation.get(platform) ?? 0;
     const period = constellationPeriod(this.now());
     const entry = this.latest[source];

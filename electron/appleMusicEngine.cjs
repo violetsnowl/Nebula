@@ -113,6 +113,31 @@ async function readInPage(req) {
     if (thrown && !errors.length) errors.push({ code: 'request-failed', status: status ? String(status) : '' });
 
     const str = (v, max) => (typeof v === 'string' ? v.slice(0, max || 500) : '');
+    const recommend = /^\/v1\/me\/recommendations(?:\/[\w.-]+\/contents)?$/.test(req.path);
+    const catalogRef = /^\/v1\/catalog\/[a-z]{2}\/playlists\/pl\.[\w.-]+$/;
+    const thinRecommendation = (item, reference = false) => {
+      if (!item || typeof item !== 'object') return null;
+      const id = str(item.id, 200);
+      if (!/^[\w.-]+$/.test(id) || id.includes('..')) return null;
+      const attributes = item.attributes || {};
+      if (item.type === 'playlists' && catalogRef.test(item.href) && !item.href.includes('..')) {
+        const artwork = attributes.artwork?.url;
+        return { id, type: 'playlists', href: item.href, attributes: {
+          name: str(attributes.name), playlistType: str(attributes.playlistType, 40),
+          ...(Number.isSafeInteger(attributes.trackCount) && attributes.trackCount >= 0 ? {trackCount: attributes.trackCount} : {}),
+          ...(typeof artwork === 'string' && /^https:\/\/[\w.-]+\.mzstatic\.com\/[\w./{}-]+$/.test(artwork) ? {artwork: {url: str(artwork)}} : {}),
+        } };
+      }
+      if (reference) return null;
+      const contents = item.relationships?.contents;
+      const href = `/v1/me/recommendations/${id}/contents`;
+      if (item.type !== 'personal-recommendation' && item.type !== 'recommendations' && contents?.href !== href) return null;
+      return { id, type: 'recommendations', attributes: {name: str(attributes.title?.string || attributes.name),
+        nextUpdateDate: str(attributes.nextUpdateDate, 64)},
+        ...(contents?.href === href ? { relationships: {contents: {href, data: (Array.isArray(contents.data) ? contents.data : [])
+          .slice(0, 100).filter(ref => ref?.type === 'playlists').map(ref => thinRecommendation(ref, true)).filter(Boolean)}} } : {}),
+      };
+    };
     const thin = (item, depth) => {
       if (!item || typeof item !== 'object') return null;
       const out = { id: str(item.id, 200), type: str(item.type, 60), href: str(item.href, 500) };
@@ -173,8 +198,10 @@ async function readInPage(req) {
           : body.results && body.results.albums && Array.isArray(body.results.albums.data)
             ? body.results.albums.data
             : null;
-    if (rows) result.data = rows.slice(0, 300).map((r) => thin(r, 0)).filter(Boolean);
-    if (typeof body.next === 'string' && body.next.length <= 500) result.next = body.next;
+    if (rows) result.data = rows.slice(0, 300).map((r) => recommend ? thinRecommendation(r) : thin(r, 0)).filter(Boolean);
+    if (typeof body.next === 'string' && body.next.length <= 500 && (!recommend || (
+      body.next.startsWith(`${req.path}?`) && /^(?:(?:offset|limit|l)=[\w-]{1,24})(?:&(?:offset|limit|l)=[\w-]{1,24})*$/.test(body.next.slice(req.path.length + 1))
+    ))) result.next = body.next;
     const meta = body.meta && typeof body.meta === 'object' ? body.meta : null;
     const rawTotal =
       meta && meta.total !== undefined && meta.total !== null

@@ -23,6 +23,35 @@ const unused = { pull: async () => { assert.fail('upstream must not be called');
 const deferred = () => { let resolve; const promise = new Promise(accept => { resolve = accept; }); return { promise, resolve }; };
 
 try {
+  const apple = new api.AppleMusicAdapter();
+  const requests = [];
+  const group = '/v1/me/recommendations/fixture-group/contents';
+  const catalog = '/v1/catalog/jp/playlists/pl.fixture';
+  const song = id => ({ id, type: 'songs', attributes: {name: '样本歌曲', artistName: '样本歌手', durationInMillis: 204000, isrc: 'ZZ0002600001'} });
+  apple.client.setBridge({call: async request => {
+    requests.push(request);
+    if (request.path === '/v1/me/recommendations') return {status: 200, data: [{id: 'fixture-group', relationships: {contents: {href: group, data: [{type: 'playlists'}]}}}]};
+    if (request.path === group) return {status: 200, data: [
+      {type: 'playlists', href: catalog, attributes: {name: '样本 Mix', playlistType: 'personal-mix'}},
+      {type: 'playlists', href: `${catalog}-editorial`, attributes: {name: '编辑歌单', playlistType: 'editorial'}},
+      {type: 'stations', href: catalog, attributes: {name: '电台', playlistType: 'personal-mix'}},
+    ]};
+    if (request.path === catalog) return {status: 200, data: [{attributes: {name: '样本 Mix'}}]};
+    if (request.path === `${catalog}/tracks` && !request.query) return {status: 200, data: [song('101')], next: `${catalog}/tracks?offset=1&limit=2&l=ja`};
+    assert.deepEqual(request.query, {offset: '1', limit: '2', l: 'ja'});
+    return {status: 200, data: [song('102'), song('103')]};
+  }});
+  const mix = await api.createConstellationReader({}, apple.client)('applemusic-mixes');
+  assert.deepEqual(mix.playlists.map(entry => entry.id), ['jp:pl.fixture']);
+  assert.equal(requests.length, 2, '推荐列表不预拉歌单曲目');
+  const opened = await apple.fetchPlaylist(mix.playlists[0].id);
+  assert.equal(opened.tracks.length, 3);
+  assert.equal(opened.tracks[0].extra.isrc, 'ZZ0002600001');
+  for (const next of ['https://external.invalid/x?offset=1', `${catalog}-other/tracks?offset=1`, `${catalog}/tracks?offset=0`, `${catalog}/tracks?offset=2&token=fixture`]) {
+    apple.client.setBridge({call: async () => ({status: 200, next})});
+    await assert.rejects(apple.client.catalogPlaylistTracks('jp', 'pl.fixture'), /续页地址不合法/);
+  }
+
   const qq = api.mapQqRecommendation({ mid: 'fixture-mid', id: 301, name: '样本歌曲', singer: [{ name: '样本歌手' }],
     interval: '197', album: { mid: 'fixture-album', name: '样本专辑' }, file: { media_mid: 'fixture-media' } });
   const kg = api.mapKugouRecommendation({ hash: 'a'.repeat(32), hash_320: 'b'.repeat(32), hash_flac: 'c'.repeat(32),
