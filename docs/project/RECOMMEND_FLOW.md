@@ -12,6 +12,20 @@
 
 本节是 #338 的调研记录。后端第一期交付契约与最新取链抽验见 §6；当前接入状态见 `PLATFORM_MATRIX.md` 的推荐表。
 
+### 二期更新（#343–#345）
+
+| 平台 | 日推/推荐歌单 | 推荐流 |
+|---|---|---|
+| 网易云 | 日推和个性歌单摘要保持接入。 | 私人 FM 保持接入。 |
+| QQ | 当日动态歌单和雷达保持接入。 | 猜你喜欢保持接入。 |
+| 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。 | 不接：私人 FM 的 `play` 动作未证无副作用，不用于预取。 |
+| 酷我 | 不接：旧公开精选 200 但无列表样本。 | 不接：无续拉样本。 |
+| 波点 | 不接：短批次不是日推。 | 已接入「波点推荐」；同请求可续拉，每批实测 6 首，未证私人化或固定批大小。 |
+| 汽水 | 不接：当前 PC 路径 404。 | 不接：App 路径未验，PC 404 后未发更多请求。 |
+| Spotify | 不接：Web API 的算法、编辑歌单权限受限。 | 不接：Web API 推荐受限；未来可只用 Nebula 自有数据或用户手选种子，本期不做。 |
+| YouTube Music | 不接：电视端、借现有 OAuth 令牌的网页形状均 400。 | 不接：未实测 `next`；不能把文献游标当现成接口。 |
+| Apple Music | 已接入私人 Mix：19 个组有关系，副本取到 5 张私人 Mix；抽一张 25 首，均有 ISRC。 | 不接：电台引用不是待播曲目。 |
+
 **证据口径：**「实测」只指本次真实账号资料副本的读取或字段映射，不包括是否能出声、是否能换源、歌词质量、跨日刷新或反馈写入。第三方项目的历史结果单独标「资料」；未知不等于下线。日推首数是本账号样本，不是固定契约。
 
 | 平台 | 有界推荐：接口、数量、更新、登录 | 无界流：续拉、反馈 | 曲目接入与本次实测 |
@@ -85,8 +99,8 @@
 | 方法 | 参数与结果 | 前端接法 |
 |---|---|---|
 | `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 舞台实验室开关；当前无 UI。 |
-| `recommendConstellation` | `netease-daily`、`netease-playlists`、`qq-daily`、`qq-radar`、`kugou-daily` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带现成 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(platform,id)`。刷新只更新卡，不替换正在播放的队列。 |
-| `recommendFlowOpen` | `netease-fm` / `qq-radio` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录会复用活动会话，换来源结束旧会话；一期单来源，不混流。 |
+| `recommendConstellation` | `netease-daily`、`netease-playlists`、`qq-daily`、`qq-radar`、`kugou-daily`、`applemusic-mixes` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(snapshot.platform,id)`。刷新只更新卡，不替换正在播放的队列。 |
+| `recommendFlowOpen` | `netease-fm` / `qq-radio` / `bodian-recommend` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录复用活动会话，换来源结束旧会话；单来源，不混流。波点入口只叫「波点推荐」。 |
 | `recommendFlowPeek` / `recommendFlowFill` | `id` → `FlowState` 或 `null` | `Peek` 读状态不发请求；`Fill` 在 ≤3 首且退避到期时尝试补一批。非强刷；按 `retryAt` 等待，不做逐帧轮询。 |
 | `recommendFlowTake` | `id` → `{track,state}` 或 `null` | 取下一首；缺货时 `track:null`，已关闭时整个结果为 `null`。返回的候选通过现有 `resolveSong` 和播放/歌词链路处理；不为候选预取播放地址。 |
 | `recommendFlowPlayed` / `recommendFlowFeedback` | `id,trackId` / `id,trackId,action` → `boolean` | 只认 `Take` 返回的统一 `track.id`；确认播放开始才 `Played`。`action` 是 `like/dislike/skip`，只本地记录，未实现远端写回。 |
@@ -96,3 +110,9 @@
 - 刷新暂统一使用服务侧时区 `Asia/Shanghai` 06:00：未验证网易云、QQ 日推/雷达及酷狗各自的准确上游切点。QQ/酷狗有可读的上游日期时以其标记快照；酷狗曾在当地约 02:11 返回当天标记，不能把 06:00 当作上游事实。旧快照过期后按需刷新，同日复用，失败时只向相同凭据返回最近快照（`stale:true`，下一次最早约 60 秒后）；退出/切换或已有票据发生变化会失效，宁可少一次离线命中，也不串账号。两类记录只保存在本地应用资料，含身份指纹而非登录票据。每个来源保留最近一份快照；星流持久化上限 200 条已播和 200 条本地反馈。
 - 曲目是现有后端 `Track`：保留平台原 ID、时长（秒）、专辑、封面与已有音质信息；规范 ISRC（如果上游给出）用 `extra.isrc`。空字段不捏造；没有给出 URL 之前 `originalUrl/fallbackUrl` 为空。推荐服务不改 `SongResolver`、旧歌单或歌词服务的行为。
 - 资料副本抽验（取链每平台硬限 3 次）：网易云日推、普通方式打开第一份个性歌单、私人 FM；QQ 日推、雷达、猜你喜欢，各 1 首取链并解码出 2 秒非静音 PCM。酷狗日推 30 首具备基本元数据，限定现有网页取链一路的 3 首均 `NO_SOURCE`，未出声；未验证酷狗其他取链路线和跨平台换源。所有样本的推荐元数据均未见 ISRC。短段解码不等于整曲、物理扬声器或逐首歌词验收。
+
+**第二期接口与实测补充。**
+
+- Apple 私人 Mix 的快照日期是 Nebula 缓存日，不是每张 Mix 的更新日期；未验证上游周期，不标「每日更新」。目录按关系读 `personal-mix`，不提前加载曲目。点开沿原歌单轨道读 ID、专辑、封面、时长、ISRC；按同一资源的 `next` 分页，拒绝外域、错歌单、重复或倒退 offset。5 张中打开 1 张得到 25 首、25/25 有 ISRC；抽 3 首经网易云换源均解码通过。Apple 本平台没有直接取链，未尝试绕开 DRM。
+- 波点低库存只串行发一个请求，不递增页码、不把返回的音频描述当 URL。`FlowState.endReason` 是 `empty`、`duplicate` 或 `upstream` 时，不再补货；已有曲目仍为 `ready`，耗尽后为 `status:'ended'`。显示停止原因，不自动重试；手动重开必须先 `Close` 再 `Open`。副本读到 6 首，抽 3 首均本平台解码通过。
+- 酷狗 `snapshot.playbackHints[track.id]` 返回 `needs-fallback` 表示「需准备换源，原平台未保证」，不是永久不可播；`unplayable` 保留给有逐首证据的情形，本期不生成。前端入口提交前应显示该提示并允许使用现有换源；不能没有经过解析就标可播。新鲜与离线旧快照均带提示。本轮酷狗取链 2 次走 H5（一次 20018、一次返回可解码音频），随后另 2 首经 QQ 换源解码；未能确认地区、版权、权益中的具体拒绝原因，未验证其余路线。实测为每首约 2 秒非静音，不是整曲或逐首保证。

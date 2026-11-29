@@ -121,6 +121,11 @@ try {
   const earlyResult = await early.get('kugou-daily');
   assert.equal(earlyResult.snapshot.date, '2026-11-30');
   assert.equal(earlyResult.snapshot.refreshAt, start + 86401000);
+  assert.deepEqual(earlyResult.snapshot.playbackHints, { 'netease:20': 'needs-fallback' });
+  const kugouCache = new api.RecommendationSnapshots(dir('early'), accounts, async () => { throw new Error('offline'); }, () => start + 86401000);
+  const kugouStale = await kugouCache.get('kugou-daily');
+  assert.equal(kugouStale.snapshot.stale, true);
+  assert.deepEqual(kugouStale.snapshot.playbackHints, earlyResult.snapshot.playbackHints);
 
   const flowAccounts = cookieStub();
   const secondBatch = deferred();

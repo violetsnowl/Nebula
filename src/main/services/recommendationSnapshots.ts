@@ -18,6 +18,7 @@ export type ConstellationContent = (
 export type ConstellationSnapshot = ConstellationContent & {
   source: ConstellationSource; platform: RecommendationPlatform; date: string;
   fetchedAt: number; refreshAt: number; stale: boolean;
+  playbackHints?: Record<string, 'needs-fallback' | 'unplayable'>;
 };
 export type ConstellationResult =
   | { status: 'ready'; snapshot: ConstellationSnapshot; retryAt?: number }
@@ -91,6 +92,12 @@ export class RecommendationSnapshots {
     return recommendationAccountKey(platform === 'applemusic' ? `${cookie}:${this.cookies.get(platform)?.updatedAt ?? ''}` : cookie);
   }
 
+  private forDisplay(snapshot: ConstellationSnapshot): ConstellationSnapshot {
+    if (snapshot.source !== 'kugou-daily' || snapshot.kind !== 'tracks') return snapshot;
+    const playbackHints = Object.fromEntries(snapshot.tracks.map(track => [track.id, 'needs-fallback' as const]));
+    return { ...snapshot, playbackHints };
+  }
+
   async get(source: ConstellationSource): Promise<ConstellationResult> {
     const platform = constellationSources[source];
     const cookie = this.cookies.getHeader(platform);
@@ -100,9 +107,9 @@ export class RecommendationSnapshots {
     const period = constellationPeriod(this.now());
     const entry = this.latest[source];
     const previous = entry?.account === account ? entry.snapshot : undefined;
-    if (previous && this.now() < previous.refreshAt) return { status: 'ready', snapshot: previous };
+    if (previous && this.now() < previous.refreshAt) return { status: 'ready', snapshot: this.forDisplay(previous) };
     const fallback = (status: 'empty' | 'unavailable', retryAt?: number): ConstellationResult => previous
-      ? { status: 'ready', snapshot: { ...previous, stale: true }, retryAt } : { status, retryAt };
+      ? { status: 'ready', snapshot: this.forDisplay({ ...previous, stale: true }), retryAt } : { status, retryAt };
     const waiting = this.cooldown.get(source);
     if (waiting && waiting.until > this.now()) return fallback(waiting.status, waiting.until);
     const key = `${source}:${generation}:${period.date}`;
@@ -121,7 +128,7 @@ export class RecommendationSnapshots {
         if (constellationPeriod(this.now()).date !== period.date) {
           const newer = this.latest[source];
           return newer?.account === account && newer.snapshot.refreshAt > this.now()
-            ? { status: 'ready', snapshot: newer.snapshot } : fallback('unavailable');
+            ? { status: 'ready', snapshot: this.forDisplay(newer.snapshot) } : fallback('unavailable');
         }
         if (!(content.kind === 'tracks' ? content.tracks.length : content.playlists.length)) return fail('empty');
         const date = content.date ?? period.date;
@@ -130,7 +137,7 @@ export class RecommendationSnapshots {
         this.latest[source] = { account, snapshot };
         this.cooldown.delete(source);
         this.persist();
-        return { status: 'ready', snapshot };
+        return { status: 'ready', snapshot: this.forDisplay(snapshot) };
       } catch {
         if (!sameAccount()) return { status: 'accountChanged' };
         if (constellationPeriod(this.now()).date !== period.date) return fallback('unavailable');
