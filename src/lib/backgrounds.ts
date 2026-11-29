@@ -19,6 +19,8 @@ export type BackgroundSetting =
   | { type: 'video'; url: string }
   /** 壁纸库的网页壁纸：url 是 wpweb://<id>/<入口>，在沙箱 iframe 里跑；preview 是取色用的预览图。 */
   | { type: 'web'; url: string; preview: string }
+  /** 场景壁纸由本机 Wallpaper Engine 实时运行：url 是 welive://<id>，采集窗口来源 sourceId；preview 取色 / 失败兜底。 */
+  | { type: 'live'; url: string; sourceId: string; width: number; height: number; preview: string }
   | { type: 'cover' };
 
 /** 封面背景渲染模式（docs/project/ARCHITECTURE.md：共享类型，BackgroundLayer 从 lib 取）。 */
@@ -33,6 +35,8 @@ const WALLPAPER_MEDIA = 'wallpaper://media/';
 const WALLPAPER_FILE = /^wallpaper:\/\/(media|still)\//;
 /** 网页壁纸的地址前缀（wpweb://<id>/<入口>）。 */
 const WALLPAPER_WEB = 'wpweb://';
+/** 场景实时运行的标记地址（welive://<id>，不是真地址，重开时按 id 重新启动）。 */
+const WALLPAPER_LIVE = 'welive://';
 
 /** 背景是不是壁纸库里的壁纸：是则返回壁纸 id。 */
 export function wallpaperIdOf(setting: BackgroundSetting): string {
@@ -42,6 +46,8 @@ export function wallpaperIdOf(setting: BackgroundSetting): string {
     rest = setting.url.slice(file[0].length);
   } else if (setting.type === 'web' && setting.url.startsWith(WALLPAPER_WEB)) {
     rest = setting.url.slice(WALLPAPER_WEB.length);
+  } else if (setting.type === 'live' && setting.url.startsWith(WALLPAPER_LIVE)) {
+    rest = setting.url.slice(WALLPAPER_LIVE.length);
   } else {
     return '';
   }
@@ -63,6 +69,9 @@ export function loadBackground(): BackgroundSetting {
         return s;
       }
       if (s.type === 'web' && typeof s.url === 'string' && wallpaperIdOf(s)) return { type: 'web', url: s.url, preview: '' };
+      if (s.type === 'live' && typeof s.url === 'string' && wallpaperIdOf(s)) {
+        return { type: 'live', url: s.url, sourceId: '', width: 0, height: 0, preview: '' };
+      }
       if (s.type === 'cover') return s;
     }
   } catch {
@@ -85,7 +94,11 @@ export function saveBackground(setting: BackgroundSetting): void {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: 'web', url: `${WALLPAPER_WEB}${wallpaperId}/` }));
       return;
     }
-    if (setting.type === 'web') return;
+    if (wallpaperId && setting.type === 'live') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: 'live', url: `${WALLPAPER_LIVE}${wallpaperId}` }));
+      return;
+    }
+    if (setting.type === 'web' || setting.type === 'live') return;
     // 大图 / 视频使用 objectURL，仅当前会话有效，不持久化
     if (setting.type === 'image' && !setting.url.startsWith('data:')) return;
     if (setting.type === 'video') return;

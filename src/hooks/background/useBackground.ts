@@ -27,6 +27,9 @@ const COVER_MODE_KEY = 'music-nebula.bg-cover-mode.v2';
 function settingFromWallpaper(result: DesktopWallpaperSetResult): BackgroundSetting | null {
   if (!('url' in result)) return null;
   if (result.type === 'web') return { type: 'web', url: result.url, preview: result.preview };
+  if (result.type === 'live') {
+    return { type: 'live', url: result.url, sourceId: result.sourceId, width: result.width, height: result.height, preview: result.preview };
+  }
   return { type: result.type, url: result.url };
 }
 
@@ -154,7 +157,7 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
       // 环境光模式下背景始终是深色空间：歌词明暗按渲染出来的环境亮度判断，不被白色封面误导
       if (envMode) applyAmbient({ luma: env.bgLum, sat: env.sat, hue: env.hue });
     };
-    if (bgSetting.type === 'video') {
+    if (bgSetting.type === 'video' || bgSetting.type === 'live') {
       const media = document.querySelector<HTMLVideoElement>('video.bg-media');
       if (!media) {
         apply(NEUTRAL_ENV);

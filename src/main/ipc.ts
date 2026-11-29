@@ -280,6 +280,11 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     if (!lib) throw new Error('wallpaper 库不可用');
     return lib.sceneRecipe(String(id));
   });
+  // 场景实时背景卸载（换了别的背景）：关掉对应的 WE 窗口
+  safe('nebula:wallpaper:live-stop', async ({ id }: { id: string }) => {
+    await deps.wallpaperLibrary?.stopLive(String(id));
+    return true;
+  });
   safe('nebula:wallpaper:save-still', async ({ id, data }: { id: string; data: Uint8Array }) => {
     const lib = deps.wallpaperLibrary;
     if (!lib) throw new Error('wallpaper 库不可用');

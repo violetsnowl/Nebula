@@ -30,6 +30,7 @@ export * from './services/lyricCache';
 export * from './services/lyricOverrides';
 export * from './services/wallpaperLibrary';
 export * from './services/wallpaperWebShim';
+export * from './services/wallpaperEngineLive';
 export * from './services/qqRights';
 export * from './services/qqSession';
 export * from './services/qqRenew';

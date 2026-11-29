@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   wallpaperLoopbackSource: () => ipcRenderer.invoke('nebula:wallpaper:loopback-source'),
   wallpaperSceneRecipe: (id) => ipcRenderer.invoke('nebula:wallpaper:scene-recipe', { id }),
   wallpaperSaveStill: (id, data) => ipcRenderer.invoke('nebula:wallpaper:save-still', { id, data }),
+  wallpaperLiveStop: (id) => ipcRenderer.invoke('nebula:wallpaper:live-stop', { id }),
   onSheetOpen: (callback) => {
     const listener = (_event, data) => callback(data);
     ipcRenderer.on('nebula:sheet:open', listener);

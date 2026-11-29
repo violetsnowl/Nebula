@@ -125,6 +125,8 @@ export interface DesktopWallpaperItem {
   clipUrl: string;
   /** 预设接到了本机的原壁纸时，原壁纸的标题；否则 ''。 */
   presetOf: string;
+  /** 场景壁纸能交给本机 Wallpaper Engine 实时运行。 */
+  live: boolean;
 }
 
 export type DesktopWallpaperSetResult =
@@ -132,6 +134,8 @@ export type DesktopWallpaperSetResult =
   | { url: string; type: 'web'; preview: string }
   /** 场景壁纸还没有静帧：先合成（lib/sceneStill.ts）再设一次。 */
   | { needsStill: true }
+  /** 场景壁纸由本机 WE 实时运行：采集 sourceId 这个窗口当背景。 */
+  | { url: string; type: 'live'; sourceId: string; width: number; height: number; preview: string }
   | { unsupported: true; reason: string };
 
 export interface DesktopSceneRecipe {
@@ -323,6 +327,7 @@ export interface DesktopApi {
   wallpaperLoopbackSource: () => Promise<string>;
   wallpaperSceneRecipe: (id: string) => IpcResult<DesktopSceneRecipe | null>;
   wallpaperSaveStill: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean }>;
+  wallpaperLiveStop: (id: string) => IpcResult<boolean>;
   /** 内嵌页面弹窗（登录页 / 验证页）：主进程请求渲染进程画外壳，渲染进程回报正文区位置、用户关闭。 */
   onSheetOpen: (cb: (sheet: DesktopSheetOpen) => void) => () => void;
   onSheetClosed: (cb: (sheet: { id: number }) => void) => () => void;

@@ -2,6 +2,8 @@ import { BACKGROUND_PRESETS } from '../lib/backgrounds';
 import type { BackgroundSetting } from '../lib/backgrounds';
 import { Starfield } from './Starfield';
 import { WebWallpaper } from './WebWallpaper';
+import { LiveWallpaper } from './LiveWallpaper';
+import { wallpaperIdOf } from '../lib/backgrounds';
 
 import type { CoverBgMode } from '../lib/backgrounds';
 
@@ -34,6 +36,23 @@ export function BackgroundLayer({
     );
   }
   if (setting.type === 'cover') return null; // 封面背景由 App 换算为 image/preset 后传入
+  if (setting.type === 'live') {
+    // 还没换到本次启动的采集来源（重开恢复中）时先不画
+    if (!setting.sourceId) return null;
+    return (
+      <div className="bg-layer">
+        <LiveWallpaper
+          id={wallpaperIdOf(setting)}
+          sourceId={setting.sourceId}
+          width={setting.width}
+          height={setting.height}
+          preview={setting.preview}
+        />
+        <div className="bg-overlay-dark" />
+        <div className="bg-vignette" />
+      </div>
+    );
+  }
   if (setting.type === 'web') {
     return (
       <div className="bg-layer">

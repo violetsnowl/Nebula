@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { execFile } from 'node:child_process';
 import { WEB_WALLPAPER_CSP, buildMuteShim, buildWebShim, injectWebShimBytes, webUserProperties } from './wallpaperWebShim';
 import { WallpaperScene, type SceneRecipe } from './wallpaperScene';
+import type { WallpaperEngineLive } from './wallpaperEngineLive';
 
 const APP_ID = '431960';
 const MAX_PROJECT_JSON = 1024 * 1024;
@@ -66,6 +67,8 @@ export interface WallpaperItem {
   workshopId: string;
   /** 预设接到了本机的原壁纸时，原壁纸的标题；否则 ''。 */
   presetOf: string;
+  /** 场景壁纸能交给本机 Wallpaper Engine 实时运行（找到了 WE 程序；签名在启动时核对）。 */
+  live: boolean;
 }
 
 interface Record_ {
@@ -442,6 +445,7 @@ async function indexProject(
       source,
       workshopId,
       presetOf: '',
+      live: false,
     },
     record: {
       id,
@@ -498,6 +502,8 @@ export type WallpaperSetResult =
   | { url: string; type: 'web'; preview: string }
   /** 场景壁纸还没有静帧：渲染进程按 sceneRecipe 合成、saveStill 存下后再设一次（之后返回 image）。 */
   | { needsStill: true }
+  /** 场景壁纸交给本机 WE 实时运行：sourceId 是 WE 窗口的桌面采集来源，渲染进程采集它当视频背景。 */
+  | { url: string; type: 'live'; sourceId: string; width: number; height: number; preview: string }
   | { unsupported: true; reason: string };
 
 /** 网页壁纸能用到的文件类型（其余一律 404）。 */
@@ -579,7 +585,17 @@ export class WallpaperLibrary {
   constructor(
     private readonly clipDir = '',
     private readonly stillDir = '',
+    /** 场景壁纸实时运行（本机 WE）；不传则场景只有静帧。 */
+    private readonly live: WallpaperEngineLive | null = null,
   ) {}
+
+  /** 本机 wallpaper64.exe（扫描时找到）。 */
+  private weExe = '';
+
+  /** 关掉正在实时运行的场景（id 对得上才关）。 */
+  async stopLive(id?: string): Promise<void> {
+    await this.live?.stop(id ? String(id).toLowerCase() : undefined);
+  }
 
   /** 正在合成静帧的场景（贴图请求连着来，开一次包复用；换场景或 60 秒不用就关）。 */
   private openScene: { id: string; scene: WallpaperScene; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -605,6 +621,8 @@ export class WallpaperLibrary {
     };
     const clips = await this.existingClips();
     for (const root of await discoverSteamRoots()) {
+      const exe = path.join(root, 'steamapps', 'common', 'wallpaper_engine', 'wallpaper64.exe');
+      if (!this.weExe && (await statSafe(exe))?.isFile()) this.weExe = exe;
       for (const { dir: container, source } of knownContainers(root)) {
         if (!(await isDirectory(container)) || seen.has(pathKey(container))) continue;
         seen.add(pathKey(container));
@@ -621,6 +639,7 @@ export class WallpaperLibrary {
     for (const item of items) {
       const record = index.get(item.id)!;
       item.hasClip = item.playable && item.mediaType === 'video' && clips.has(this.clipName(record));
+      item.live = !!record.scenePackage && !!this.live && !!this.weExe;
     }
     items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
     this.index = index;
@@ -679,6 +698,22 @@ export class WallpaperLibrary {
       };
     }
     if (record.scenePackage) {
+      // 先交给本机 WE 实时运行；没装 WE、签名不对、启动失败都退回高清静帧
+      if (this.live && this.weExe) {
+        try {
+          const s = await this.live.start(record.id, this.weExe, record.baseRoot || record.projectRoot, record.scenePackage);
+          return {
+            url: `welive://${record.id}`,
+            type: 'live',
+            sourceId: s.sourceId,
+            width: s.width,
+            height: s.height,
+            preview: record.preview ? this.resolveMediaUrl(record.id, 'preview') : '',
+          };
+        } catch {
+          /* 走静帧 */
+        }
+      }
       if (!this.stillDir || !record.stillVersion) return { unsupported: true, reason: '场景壁纸暂不支持' };
       const still = this.stillPath(record.id);
       if (still && (await statSafe(still))?.isFile()) return { url: this.resolveMediaUrl(record.id, 'still'), type: 'image' };

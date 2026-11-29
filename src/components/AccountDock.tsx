@@ -1785,7 +1785,7 @@ export const AccountDock = memo(function AccountDock({
   const bgScheme: 'custom' | 'wallpaper' | 'cover' =
     bgSetting.type === 'cover'
       ? 'cover'
-      : bgSetting.type === 'web' || (bgSetting.type !== 'preset' && bgSetting.url.startsWith('wallpaper:'))
+      : bgSetting.type === 'web' || bgSetting.type === 'live' || (bgSetting.type !== 'preset' && bgSetting.url.startsWith('wallpaper:'))
         ? 'wallpaper'
         : 'custom';
   const bgInputRef = useRef<HTMLInputElement>(null);
@@ -1942,7 +1942,7 @@ export const AccountDock = memo(function AccountDock({
   const wallUrl =
     bgScheme !== 'wallpaper'
       ? null
-      : bgSetting.type === 'web'
+      : bgSetting.type === 'web' || bgSetting.type === 'live'
         ? bgSetting.preview || null
         : bgSetting.type === 'image' || bgSetting.type === 'video'
           ? bgSetting.url

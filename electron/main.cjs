@@ -38,6 +38,7 @@ const {
   LyricCache,
   LyricOverrides,
   WallpaperLibrary,
+  WallpaperEngineLive,
   MergedPlaylistStore,
   createFallbackPriorityProvider,
   probeAudioUrl,
@@ -645,9 +646,37 @@ app.whenReady().then(async () => {
   }, new LyricOverrides(app.getPath('userData')));
   // 壁纸库网格的低分辨率预览小片缓存在 userData/wallpaper-previews（原视频换了按版本号自动作废）
   // 场景壁纸的高清静帧缓存在 userData/wallpaper-stills
+  // 场景壁纸实时运行：本机 WE 在屏幕外的无边框窗口里跑，渲染进程采集该窗口当背景
+  const wallpaperLive = new WallpaperEngineLive({
+    cacheDir: path.join(app.getPath('userData'), 'wallpaper-live'),
+    findWindowSource: async (title) => {
+      const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false });
+      return sources.find((s) => s.name === title)?.id ?? '';
+    },
+    target: () => {
+      // 采集尺寸 = 主窗口内容区的物理像素（长边上限 3840），窗口放在所有屏幕左边之外
+      const displays = screen.getAllDisplays();
+      const minX = Math.min(...displays.map((d) => d.bounds.x));
+      const minY = Math.min(...displays.map((d) => d.bounds.y));
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const bounds = win ? win.getContentBounds() : screen.getPrimaryDisplay().bounds;
+      const scale = (win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()).scaleFactor || 1;
+      let width = Math.round(bounds.width * scale);
+      let height = Math.round(bounds.height * scale);
+      const k = Math.min(1, 3840 / Math.max(width, height));
+      width = Math.round(width * k);
+      height = Math.round(height * k);
+      return { width, height, x: minX - width - 400, y: minY };
+    },
+  });
+  void wallpaperLive.closeStale();
+  app.on('before-quit', () => {
+    void wallpaperLive.stop();
+  });
   const wallpaperLibrary = new WallpaperLibrary(
     path.join(app.getPath('userData'), 'wallpaper-previews'),
     path.join(app.getPath('userData'), 'wallpaper-stills'),
+    wallpaperLive,
   );
   const mergedStore = new MergedPlaylistStore(app.getPath('userData'));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));

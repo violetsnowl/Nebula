@@ -36,7 +36,8 @@ function baseKindLabel(item: DesktopWallpaperItem, playable: boolean): string {
   if (item.mediaType === 'image') return '静态壁纸';
   switch (item.projectType) {
     case 'scene':
-      return playable ? '场景壁纸 · 静帧' : '场景壁纸 · 做不了静帧';
+      if (!playable) return '场景壁纸 · 做不了静帧';
+      return item.live ? '场景壁纸 · Wallpaper Engine 实时' : '场景壁纸 · 静帧';
     case 'web':
       return playable ? '网页壁纸' : '网页壁纸 · 缺少入口文件';
     case 'application':
@@ -250,6 +251,7 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
     }
     busy.current = true;
     try {
+      if (item.live) setHint('正在用 Wallpaper Engine 载入场景…');
       let res = await window.nebulaAPI!.wallpaperSet(item.id);
       if (res.ok && 'needsStill' in res.data) {
         // 场景壁纸第一次用：叠图层合成高清静帧、存进缓存，再设一次
