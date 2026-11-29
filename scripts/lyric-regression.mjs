@@ -282,8 +282,8 @@ await test('英文空格补齐保持原始长音时长',()=>{
 });
 await test('相近时间但不同正文不能挂接逐字',()=>{const r=ui.mergeWordLyrics([{timeMs:1000,text:'甲'}],'[1000,1000](1000,1000,0)乙');assert.equal(r[0].words,undefined)});
 await test('只有逐字时仍能显示原始正文',()=>{const r=ui.mergeWordLyrics([],'[1000,1000](1000,1000,0)甲');assert.equal(r[0].text,'甲')});
-await test('旧版/损坏缓存失效（v2–v5 也作废，#197 / #199 / #201 / #202），v6 不完整六小时与完整三十天',async()=>{
- for(const schema of [2,3,4,5]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
+await test('旧版自动歌词缓存失效，v7 不完整六小时与完整三十天',async()=>{
+ for(const schema of [2,3,4,5,6]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
  fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({'qq:x':{at:Date.now(),lyric:base}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);
  const cache=new b.LyricCache(temp);cache.set('qq','x',{...base,incomplete:true});cache.set('qq','full',{...base,incomplete:false});await cache.flush();
  const fresh=new b.LyricCache(temp);assert.ok(fresh.get('qq','x'));const now=Date.now;Date.now=()=>now()+7*3600000;
@@ -320,6 +320,7 @@ await test('歌词版本文案：版本行说明（逐字百分比 / 只有整�
  assert.equal(lv.describeVersion({coverage:cov({wordLines:62}),durationDiffSec:null}),'逐字 62%');
  assert.equal(lv.describeVersion({coverage:cov(),durationDiffSec:null}),'只有整句');
  assert.equal(lv.describeVersion({coverage:cov({wordLines:100,translatedLines:50,romanLines:49}),durationDiffSec:0.4}),'逐字 100% · 翻译 · 时长差 0.4 秒');
+ assert.equal(lv.describeVersion({coverage:cov({textLines:200,wordLines:199}),durationDiffSec:0.04}),'逐字 99% · 时长差不到 0.1 秒');
  assert.equal(lv.describeVersion({coverage:cov({wordLines:80,translatedLines:49,romanLines:50,bgLines:3,agentLines:20}),durationDiffSec:0}),'逐字 80% · 罗马音 · 和声 · 对唱 · 时长差 0 秒');
  assert.equal(lv.describeVersion({coverage:cov({wordLines:10}),durationDiffSec:3.2}),'逐字 10% · 时长差 3.2 秒，可能不是同一版本');
  assert.equal(lv.describeVersion({coverage:cov({wordLines:10}),durationDiffSec:2}),'逐字 10% · 时长差 2 秒，可能不是同一版本');

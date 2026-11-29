@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Lyric } from '../types';
 
 type RecordEntry={at:number;lyric:Lyric};
+const CACHE_SCHEMA = 7;
 /** 和声（#199）：新增的可选字段，宽松校验，类型不对的整条拒绝。 */
 const validBg=(b:unknown):boolean=>{
   if(b===undefined)return true;
@@ -18,7 +19,7 @@ const valid=(v:unknown):v is Lyric=>{
       (x.agent===undefined || x.agent==='v1' || x.agent==='v2' || x.agent==='both') && validBg(x.bg)) &&
     ['yrc','qrc','krc','translationRaw','romanRaw','lrc','tlyric','ytlrc','romalrc'].every(k=>(l as any)[k]===undefined || typeof (l as any)[k]==='string');
 };
-/** v4 缓存拒绝旧逻辑生成的数据（v3：#197 判定按语种、补罗马音；v4：#199 够好的歌也查 AMLL 补和声 / 对唱；v5：#201 截断的歌词不算完整；v6：#202 补右括号，旧结果作废）；不完整项 6 小时，完整项 30 天，最多 500 项。 */
+/** v7 作废旧自动路由的结果，已缓存的歌在下次取词时比较候选。不完整项 6 小时，完整项 30 天，最多 500 项。 */
 export class LyricCache {
   private data:Record<string,RecordEntry>=Object.create(null);
   private cacheFile:string;
@@ -45,7 +46,7 @@ export class LyricCache {
     try{
       if(fs.statSync(this.cacheFile).size>32*1024*1024)return;
       const value=JSON.parse(fs.readFileSync(this.cacheFile,'utf8'));
-      if(value?.schema!==6 || !value.entries || typeof value.entries!=='object')return;
+      if(value?.schema!==CACHE_SCHEMA || !value.entries || typeof value.entries!=='object')return;
       for(const [key,v] of Object.entries(value.entries).slice(-500)){
         const row=v as RecordEntry;if(row && Number.isFinite(row.at) && valid(row.lyric))this.data[key]=row;
       }
@@ -54,7 +55,7 @@ export class LyricCache {
   private schedule():void {if(this.timer)return;this.timer=setTimeout(()=>{this.timer=null;void this.flush();},400);this.timer.unref?.();}
   async flush():Promise<void> {
     if(this.timer)clearTimeout(this.timer);this.timer=null;
-    const snapshot=JSON.stringify({schema:6,entries:this.data});
+    const snapshot=JSON.stringify({schema:CACHE_SCHEMA,entries:this.data});
     this.saving=this.saving.catch(()=>{}).then(async()=>{
       try{await fs.promises.mkdir(path.dirname(this.cacheFile),{recursive:true});const tmp=`${this.cacheFile}.${process.pid}.tmp`;await fs.promises.writeFile(tmp,snapshot,'utf8');await fs.promises.rename(tmp,this.cacheFile);}
       catch{console.warn('[LyricCache] 保存失败');}

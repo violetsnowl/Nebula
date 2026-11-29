@@ -55,7 +55,7 @@ export interface Track {
    * 实际供流的平台：主平台取不到链、跨平台兜底命中时记下兜底平台与它的歌曲 id。
    * 音质列表与切换都要按这个平台来（档位是它的），否则菜单列的是原平台的档位、和正在放的对不上。
    */
-  via?: { platform: string; sourceId: string };
+  via?: { platform: string; sourceId: string; duration?: number };
   /** 整合歌单跨平台/多来源去重后留存的已知同录音备用源，供播放兜底优先直取。 */
   altSources?: TrackAltSource[];
 }

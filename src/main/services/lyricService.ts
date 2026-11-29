@@ -97,12 +97,96 @@ const AMLL_RICH_BUDGET_MS = 1200;
 /** 提前搜网易云同一首（拿网易云 id 查 AMLL 的和声 / 对唱）的预算：和主歌词并行，够好时最多多等这么久。 */
 const NCM_PRESEARCH_MS = 1500;
 
-/** 待合并的一份歌词：trusted = 按 id 确认是同一录音（AMLL、Apple 目录 id），不再要求时长差 ≤2 秒。 */
+/** trusted 表示按 id 确认是同一录音，时长缺失时仍有依据使用其时间轴。 */
 interface LyricHit { lyric: Lyric; duration: number; trusted: boolean }
+type LyricCoverage = ReturnType<typeof lyricCoverage>;
+
+const knownDuration = (duration: number): boolean => Number.isFinite(duration) && duration > 0;
+
+function durationDifference(duration: number, reference: number): number | null {
+  return knownDuration(duration) && knownDuration(reference) ? Math.abs(duration - reference) : null;
+}
+
+const hasFullWordTiming = (coverage: LyricCoverage): boolean =>
+  coverage.textLines > 0 && coverage.wordLines === coverage.textLines;
+
+function compareWordCoverage(a: LyricCoverage, b: LyricCoverage): number {
+  return a.wordLines * b.textLines - b.wordLines * a.textLines;
+}
+
+function usableTimeline(hit: LyricHit, diff: number | null): boolean {
+  return diff === null ? hit.trusted : diff <= 2;
+}
+
+/** 有正文时只让同长且逐字更全的版本接管。没有正文时优先找有可靠时间轴的版本。 */
+function betterLyricVersion(base: Lyric | null, hits: Array<LyricHit | null>, duration: number): LyricHit | undefined {
+  const baseCoverage = base && lyricCoverage(base);
+  const baseTruncated = base && lyricTruncated(base, duration);
+  const ranked = hits.flatMap(hit => {
+    if (!hit || lyricTruncated(hit.lyric, duration)) return [];
+    const coverage = lyricCoverage(hit.lyric);
+    if (!coverage.textLines) return [];
+    const diff = durationDifference(hit.duration, duration);
+    if (baseCoverage?.textLines) {
+      if (diff !== 0 || (!baseTruncated && compareWordCoverage(coverage, baseCoverage) <= 0)) return [];
+    } else if (!usableTimeline(hit, diff)) {
+      return [];
+    }
+    return [{ hit, coverage, diff, perfect: diff === 0 && hasFullWordTiming(coverage) }];
+  });
+  ranked.sort((a, b) =>
+    Number(b.perfect) - Number(a.perfect) ||
+    compareWordCoverage(b.coverage, a.coverage) ||
+    (a.diff ?? Number.MAX_VALUE) - (b.diff ?? Number.MAX_VALUE) ||
+    b.coverage.translatedLines / b.coverage.textLines - a.coverage.translatedLines / a.coverage.textLines ||
+    b.coverage.romanLines / b.coverage.textLines - a.coverage.romanLines / a.coverage.textLines ||
+    b.coverage.bgLines + b.coverage.agentLines - a.coverage.bgLines - a.coverage.agentLines,
+  );
+  return ranked[0]?.hit;
+}
+
+function mergeLyricHits(base: Lyric | null, hits: Array<LyricHit | null>, duration: number): Lyric | null {
+  let best = base;
+  for (const hit of hits) {
+    if (!hit) continue;
+    const { lyric } = hit;
+    if (best) {
+      best = enrichAligned(best, lyric);
+    } else {
+      // 没有正文锚点时，只保留时长接近或按 ID 确认的时间轴。
+      const sameTimeline = usableTimeline(hit, durationDifference(hit.duration, duration));
+      best = sameTimeline ? { ...lyric, incomplete: true }
+        : { ...lyric, yrc: undefined, qrc: undefined, krc: undefined, incomplete: true };
+    }
+  }
+  if (!base || !best) return best;
+  const coverage = lyricCoverage(best);
+  if (hasFullWordTiming(coverage)) return best;
+
+  // 逐个试补，防止排在前面的来源移动部分句子的时间后挡住更齐的逐字。
+  let words = coverage.wordLines, chosen: LyricHit | undefined;
+  for (const hit of hits) {
+    if (!hit) continue;
+    const single = enrichAligned(base, hit.lyric), count = lyricCoverage(single).wordLines;
+    if (count > words) {
+      best = single;
+      words = count;
+      chosen = hit;
+    }
+  }
+  if (chosen) {
+    for (const hit of hits) {
+      if (!hit || hit === chosen) continue;
+      const next = enrichAligned(best, hit.lyric);
+      if (lyricCoverage(next).wordLines >= words) best = next;
+    }
+  }
+  return best;
+}
 
 /** 手动选定的歌词来源（platform + 该来源里的 id；AMLL 的 id 是 `matchedBy:id`）。 */
 export interface LyricPick { platform: string; sourceId: string }
-/** 「歌词版本」列表里的一份：来源、覆盖率，以及时长和当前这首差多少秒（按 id 确认同一录音的、或没有时长的为 null）。 */
+/** 「歌词版本」列表里的一份：来源、覆盖率，以及和当前这首的时长差（未知为 null）。 */
 export interface LyricVersion { platform: string; sourceId: string; coverage: ReturnType<typeof lyricCoverage>; durationDiffSec: number | null }
 export interface LyricVersions { pick: LyricPick | null; offsetMs: number; versions: LyricVersion[] }
 
@@ -172,31 +256,32 @@ export class LyricService {
   }
 
   /**
-   * 收集别家的候选歌词（fetchLyric 的补全与 listLyricVersions 共用同一段）：AMLL / Apple 和网易云 / QQ / 酷狗（排除本平台）的搜索并行；
-   * 新来源失败或超时只当没有，不影响其余。固定顺序 [AMLL, Apple, 网易云, QQ, 酷狗, 酷我, Spotify]，网络完成顺序不改变结果；没有的位置是 null。
+   * 自动选词和版本列表共用候选来源。AMLL、Apple 和各平台并行取词，结果按固定顺序返回。
    * 必须在 withRequestScope 里调用（取消 / 整体截止由外层负责）。
    */
   private async gatherHits(track: Track, origin?: Track, preNetease?: Promise<Track[]|null>, preAmll?: ReturnType<LyricService['amllHit']>): Promise<Array<LyricHit|null>> {
-      // 酷我（#206 接搜歌后加入；逐字覆盖约 93%）放最后；酷我 / 波点同一曲库，本平台是其中一家时不再搜酷我
-      const sameCatalog=(p:Platform)=>p===track.platform || (p==='kuwo' && track.platform==='bodian');
-      const sources=(['netease','qq','kugou','kuwo'] as Platform[]).filter(p=>!sameCatalog(p) && this.adapters[p]?.searchSongs);
-      // AMLL / Apple 和网易云 / QQ / 酷狗的搜索并行；新来源失败或超时只当没有，不影响其余。
+      const original = origin && origin.platform !== track.platform &&
+        (origin.platform === 'spotify' || origin.platform === 'qishui')
+        ? origin : undefined;
+      // 酷我和波点共用歌词库；原曲已有汽水或 Spotify id 时直接取。
+      const sources = (['netease', 'qq', 'kugou', 'kuwo', 'qishui', 'spotify'] as const).filter(platform =>
+        platform !== track.platform && platform !== original?.platform &&
+        !(platform === 'kuwo' && track.platform === 'bodian') &&
+        this.adapters[platform]?.searchSongs,
+      );
       const ids=mergeLyricIds(lyricIdsOf(track),lyricIdsOf(origin));
       // AMLL 第一轮可能已经在取主歌词时并行发出（见 fetchLyricBase），直接复用
       const amllFirst=preAmll ?? this.amllHit(ids,AMLL_BUDGET_MS),apple=this.appleHit(track,origin);
-      // 原曲平台自家的歌词，按原曲 id 取（同一录音）：Spotify（#210，只有逐行）、汽水（#216，车机曲目信息里的逐字 + 翻译，不需要授权）；
-      // 实际出声那首就是它时已经是主歌词，不重复取。排在所有来源最后
-      const own=origin && origin!==track && origin.platform!==track.platform && (origin.platform==='spotify' || origin.platform==='qishui') ? origin
-        : track.platform==='spotify' ? track : undefined;
-      const sp=own;
-      const spotify=sp && this.adapters[sp.platform] ? this.fetchOne(sp,'fallback').catch(()=>null) : Promise.resolve(null);
+      const originalLyric = original ? this.fetchOne(original, 'fallback').catch(() => null) : Promise.resolve(null);
       const candidates=await Promise.all(sources.map(async platform=>{
         try{
           // 网易云那一路可能已经提前搜过（见 fetchLyricBase：补和声 / 对唱要的网易云 id），直接复用
           const rows=platform==='netease' && preNetease ? await preNetease : await withRequestScope(1800,()=>this.adapters[platform].searchSongs!(searchKeyword(track),10));
           if(!rows)return null;
           // 和取链兜底同一套排位（#205）：歌手完全一致的优先，放宽认上的排后
-          const match=rows.map(t=>({t,m:recordingMatch(t,track)})).filter(x=>x.m.ok && x.m.score>=.9).sort((a,b)=>a.m.rank-b.m.rank || b.m.score-a.m.score)[0];
+          const match = rows.map(t => ({ t, m: recordingMatch(t, track), sameDuration: durationDifference(t.duration, track.duration) === 0 }))
+            .filter(x => x.m.ok && x.m.score >= .9)
+            .sort((a, b) => a.m.rank - b.m.rank || Number(b.sameDuration) - Number(a.sameDuration) || b.m.score - a.m.score)[0];
           const lyric=match?await this.fetchOne(match.t,'fallback'):null;
           return match?{lyric,from:match.t}:null;
         }catch{return null;}
@@ -213,11 +298,10 @@ export class LyricService {
         const durationOf=(k:LyricIdKey,id:string)=>Number(candidates.find(c=>c && lyricIdsOf(c.from)[k]===id)?.from.duration)||0;
         if(LYRIC_ID_ORDER.some(k=>found[k]!==ids[k]) && left>=500)amll=(await this.amllHit(found,Math.min(AMLL_SECOND_BUDGET_MS,left),durationOf)).hit;
       }
-      const appleResult=await apple,spotifyLyric=await spotify;
+      const appleResult=await apple,originalResult=await originalLyric;
       throwIfCancelled();
-      // 固定顺序合并：AMLL → Apple → 网易云 → QQ → 酷狗 → 酷我 → 原曲平台（Spotify / 汽水），网络完成顺序不改变结果。
       return [amll,appleResult,...candidates.map(c=>c?.lyric?{lyric:c.lyric,duration:Number(c.from.duration),trusted:false}:null),
-        spotifyLyric?{lyric:spotifyLyric,duration:Number(sp!.duration)||0,trusted:true}:null];
+        original && originalResult ? { lyric: originalResult, duration: original.duration, trusted: true } : null];
   }
 
   /** 自动合并的歌词（缓存里存的就是这一份，没有时间微调）；用户指定了来源就用指定的那份做正文。 */
@@ -247,8 +331,10 @@ export class LyricService {
         manual=!!best;
       }
       if(!best)best=await this.fetchOne(track,'primary');
-      // 够好就不去别家补：判定按语种（中文不要求翻译，日语要罗马音，见 lyricComplete）
-      if(best && lyricComplete(best) && !lyricTruncated(best,track.duration)){
+      if (!manual && best && !lyricCoverage(best).textLines) best = null;
+      const completeWords = best && knownDuration(track.duration) && hasFullWordTiming(lyricCoverage(best));
+      // 手动保留原有补缺条件。自动只在本平台逐字齐全时跳过其他版本。
+      if(best && (manual || completeWords) && lyricComplete(best) && !lyricTruncated(best,track.duration)){
         // 只按已知 id 查一次 AMLL（不查 Apple、不搜别的平台）：它带和声 / 对唱归属，主歌词没有这两样；只补缺的层，不动已有的。没命中 / 失败照旧返回
         // 主歌词回来后最多再等 AMLL_RICH_BUDGET_MS（它早就在路上了）
         const early=await Promise.race([amllEarly,new Promise<null>(r=>setTimeout(()=>r(null),AMLL_RICH_BUDGET_MS))]);
@@ -265,6 +351,23 @@ export class LyricService {
       }
       // 补丁里跳过选中的那一份（它已经是正文）
       let hits=(await this.gatherHits(track,origin,preNetease,amllEarly)).map(h=>h && isChosen(h.lyric)?null:h);
+      const better = manual ? undefined : betterLyricVersion(best, hits, track.duration);
+      if (better) {
+        const previous = best;
+        best = previous ? better.lyric : { ...better.lyric, incomplete: true };
+        const supplements = hits.filter(hit => hit !== better);
+        if (previous && !lyricTruncated(previous, track.duration)) {
+          supplements.unshift({ lyric: previous, duration: track.duration, trusted: true });
+          // 没有满逐字版本时，保留原时间轴能补得更全的结果。
+          if (!hasFullWordTiming(lyricCoverage(better.lyric))) {
+            const alternative = mergeLyricHits(best, supplements, track.duration);
+            const original = mergeLyricHits(previous, hits, track.duration);
+            if (original && alternative && compareWordCoverage(lyricCoverage(original), lyricCoverage(alternative)) >= 0) return original;
+            return alternative;
+          }
+        }
+        return mergeLyricHits(best, supplements, track.duration);
+      }
       // 主歌词被截断（#201）：别家有一份明显更全的（句数多一半以上、往后多出 20 秒以上）就改用它做正文——合并只往已有的句子上补，补不出缺的后半段。
       // 手动选的不换。更全的那份挪到最前面当正文，其余照固定顺序补；截断的主歌词不再参与。
       if(best && !manual && lyricTruncated(best,track.duration)){
@@ -276,38 +379,11 @@ export class LyricService {
         });
         if(fuller>=0){best=null;hits=[hits[fuller]!,...hits.filter((_,i)=>i!==fuller)];}
       }
-      const primary=best;
-      for(const hit of hits){
-        if(!hit)continue;
-        const {lyric}=hit;
-        if(!best){
-          // 无主源正文时无法用正文锚点核对跨源时间轴：按 id 确认的同一录音，或同一录音且时长差 ≤2 秒才保留逐字，否则只给整句。
-          const diff=Math.abs(hit.duration-Number(track.duration));
-          const sameTimeline=hit.trusted || (hit.duration>0 && Number(track.duration)>0 && diff<=2);
-          best=sameTimeline?{...lyric,incomplete:true}:{...lyric,yrc:undefined,qrc:undefined,krc:undefined,incomplete:true};
-        }else best=enrichAligned(best,lyric);
-      }
-      // 依次合并有时会被前面的来源「占住」：先合并的只补上一部分行、挪了行时间，后面本来能补全的来源就对不上了（#196 实测）。
-      // 所以有主歌词时，再算一遍「主歌词只配一个来源」各自的结果，逐字行比依次合并的多才换（同样按固定顺序比，结果不随网络先后变）。
-      if(primary && best){
-        let words=lyricCoverage(best).wordLines,pick=-1;
-        hits.forEach((hit,i)=>{
-          if(!hit)return;
-          const single=enrichAligned(primary,hit.lyric),w=lyricCoverage(single).wordLines;
-          if(w>words){best=single;words=w;pick=i;}
-        });
-        // 换成了单一来源：其余来源再按顺序补一遍（只补缺的翻译 / 罗马音 / 逐字），不让换来源把它们丢掉（#197）
-        if(pick>=0)hits.forEach((hit,i)=>{
-          if(!hit || i===pick)return;
-          const next=enrichAligned(best!,hit.lyric);
-          if(lyricCoverage(next).wordLines>=words)best=next;
-        });
-      }
-      return best;
+      return mergeLyricHits(best, hits, track.duration);
     },{detached:true,signal:job.control.signal}).catch(()=>best).then(async lyric=>{
       if(!lyric || job.control.signal.aborted)return null;
       const coverage=lyricCoverage(lyric);
-      const incomplete=!!lyric.incomplete || !lyricComplete(lyric) || lyricTruncated(lyric,track.duration);
+      const incomplete=!!lyric.incomplete || (!manual && !hasFullWordTiming(coverage)) || !lyricComplete(lyric) || lyricTruncated(lyric,track.duration);
       const result=await withLocalRoman({...lyric,coverage,incomplete});
       if(job.control.signal.aborted)return null;
       // 选中的那份这次没取到、退回了自动：不写缓存，否则自动结果会盖住用户的选择最长 30 天；下次再按选择重试
@@ -383,9 +459,7 @@ export class LyricService {
     if(ownLyric)push(ownLyric,null);
     for(const h of hits){
       if(!h)continue;
-      // 按 id 确认的同一录音、或没有时长的不给时长差
-      const known=!h.trusted && h.duration>0 && Number(track.duration)>0;
-      push(h.lyric,known?Math.round(Math.abs(h.duration-Number(track.duration))*10)/10:null);
+      push(h.lyric, durationDifference(h.duration, track.duration));
     }
     return {pick:choice?.pick ?? null,offsetMs:choice?.offsetMs ?? 0,versions};
   }

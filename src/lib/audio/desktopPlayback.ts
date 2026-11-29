@@ -204,7 +204,7 @@ export function selectPlaybackSource(
       audioPlayer.switchSource(res.data.url, {
         quality: got,
         keepTime: true,
-        via: targetPlatform === song.source ? undefined : { platform: res.data.platform, sourceId: res.data.sourceId },
+        via: viaOf(res.data),
         resolvedAt: res.data.resolvedAt,
         expiresAt: res.data.expiresAt,
       });

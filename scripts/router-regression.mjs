@@ -177,7 +177,7 @@ await test('汽水取音频不带 Referer / Origin（#215：车机 CDN 带 qishu
 await test('手动切换播放来源（#323）：列出可选平台按原平台+VIP排序；指定平台严格单平台解析；preferPlatform 优先并在失败时无缝回落',async()=>{
  const a=adapters();
  a.kuwo={fetchSongUrl:async(id,_al,q)=>({url:'https://kw/128.mp3',quality:'128'}),searchSongs:async()=>[]};
- a.qq.searchSongs=async()=>[{...song,id:'qq:77',platform:'qq',sourceId:'77',title:'PROVE',artist:'Nil',duration:156}];
+ a.qq.searchSongs=async()=>[{...song,id:'qq:77',platform:'qq',sourceId:'77',title:'PROVE',artist:'Nil',duration:157}];
  a.qq.fetchSongUrl=async(id,_al,q)=>id==='77'?{url:'https://qq/flac.flac',quality:q||'flac'}:null;
  a.netease.searchSongs=async()=>[];
  a.netease.fetchSongUrl=async()=>null;
@@ -201,6 +201,7 @@ await test('手动切换播放来源（#323）：列出可选平台按原平台+
  const switched=await r.resolveOnPlatform(kuwoSong,'qq','flac');
  assert.equal(switched.platform,'qq');
  assert.equal(switched.sourceId,'77');
+ assert.equal(switched.sourceDuration,157,'歌词与实际供流版本的时长比较');
  assert.equal(switched.quality,'flac');
  assert.equal(switched.fallback,true);
  // 严格单平台解析到网易云（无匹配）必须明确失败，不能静默落回酷我

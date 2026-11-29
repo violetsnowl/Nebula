@@ -334,12 +334,12 @@ await test('Apple 歌词：总时限（这里 80ms）到了就放弃，不抛错
 /* ---------- LyricService 集成 ---------- */
 const lines = () => [];
 /** 假适配器：qq 为主（只有行级歌词），netease 可搜。 */
-function adapters({ primary = baseLyric(), neteaseLyric = null, platform = 'qq' } = {}) {
+function adapters({ primary = baseLyric(), neteaseLyric = null, neteaseDuration = 20, platform = 'qq' } = {}) {
   const calls = { search: 0, neteaseFetch: 0 };
   const map = {
     [platform]: { fetchLyric: async () => primary },
     netease: platform === 'netease' ? undefined : {
-      searchSongs: async () => { calls.search++; return neteaseLyric ? [song({ id: 'netease:900', platform: 'netease', sourceId: '900' })] : []; },
+      searchSongs: async () => { calls.search++; return neteaseLyric ? [song({ id: 'netease:900', platform: 'netease', sourceId: '900', duration: neteaseDuration })] : []; },
       fetchLyric: async () => { calls.neteaseFetch++; return neteaseLyric; },
     },
     qq: platform === 'qq' ? { fetchLyric: async () => primary } : {},
@@ -353,7 +353,7 @@ const amllHit = (xml, over = {}) => ({ lyric: fromTtml(xml, 'amll'), matchedBy: 
 const fakeApple = (impl) => { const calls = []; return { calls, lookup: async (track, origin) => { calls.push({ track, origin }); return impl(track, origin); } }; };
 const appleHit = (xml, over = {}) => ({ lyric: fromTtml(xml, 'applemusic'), catalogId: '111', via: 'id', ...over });
 
-await test('LyricService：主歌词已经够好（逐字和翻译都 ≥80%）时只查一次 AMLL（补和声 / 对唱），不查 Apple；只为拿网易云 id 搜一次网易云（#206）', async () => {
+await test('LyricService：主歌词逐字齐全时只查 AMLL 补和声 / 对唱；只为拿网易云 id 搜一次网易云（#206）', async () => {
   const full = fromTtml(ttmlDoc({ trans: true }), 'amll');
   const { map, calls } = adapters({ primary: full });
   const amll = fakeAmll(() => amllHit(ttmlDoc()));
@@ -493,7 +493,7 @@ await test('LyricService：主歌词只有行级时，AMLL 补上逐字（proven
 await test('LyricService：合并顺序固定 AMLL → Apple → 网易云，与网络完成先后无关', async () => {
   const neteaseLyric = { ...fromTtml(ttmlDoc({ split: 3 }), 'amll'), source: 'netease', romanRaw: '[00:01.000]rr', romalrc: '[00:01.000]rr' };
   const run = async (amllDelay, appleDelay, neteaseDelay) => {
-    const { map } = adapters({ neteaseLyric });
+    const { map } = adapters({ neteaseLyric, neteaseDuration: 21 });
     const orig = map.netease.fetchLyric;
     map.netease.fetchLyric = async (...a) => { await sleep(neteaseDelay); return orig(...a); };
     const amll = fakeAmll(async () => { await sleep(amllDelay); return amllHit(ttmlDoc({ split: 1 })); });
@@ -581,7 +581,7 @@ await test('LyricService：第一轮 AMLL 没命中、而搜到的网易云同�
   const r = await new LyricService(map, undefined, { amll }).fetchLyric(song({ extra: { songId: 5 } }));
   assert.deepEqual(amll.calls, [{ qq: '5' }, { qq: '5', ncm: '900' }]);
   assert.equal(lyricCoverage(r).translatedLines, 4);
-  assert.equal(r.provenance[1].platform, 'amll');
+  assert.equal(r.provenance[0].platform, 'amll', '同长的满逐字版本中优先使用带翻译的版本');
 });
 
 await test('LyricService：主歌词没有正文时，按 id 命中的 AMLL / Apple 保留逐字；Apple 搜索命中且时长差 >2 秒只给整句', async () => {
@@ -652,6 +652,78 @@ const partialWords = (n, mark, extra = {}) => ({
   raw: '', lrc: `${lrcAt(0, mark)}\n` + TEXTS.map((t, i) => lrcAt(TIMES[i], t)).join('\n'),
   lines: TEXTS.map((text, i) => ({ timeMs: TIMES[i], text })),
   yrc: TEXTS.slice(0, n).map((t, i) => `[${TIMES[i]},3000](${TIMES[i]},3000,0)${t}`).join('\n'), ...extra,
+});
+
+await test('自动歌词：网易云只有整句或已有 83% 逐字时，仍查所有来源并用同长的满逐字版本做正文', async () => {
+  const track = song({ platform: 'netease', id: 'netease:900', sourceId: '900' });
+  const sixLines = [...TEXTS, '编的第五句话', '编的第六句话'].map((text, i) => ({ timeMs: 1000 + 3000 * i, text }));
+  const lyric = (wordLines, offset = 0, translated = false) => {
+    const lines = sixLines.map((row, i) => ({ ...row, timeMs: row.timeMs + offset, ...(translated ? { translation: `译文${i}` } : {}) }));
+    const yrc = lines.slice(0, wordLines).map(row => `[${row.timeMs},2000](${row.timeMs},2000,0)${row.text}`).join('\n');
+    return { raw: '', lines, yrc };
+  };
+  for (const [nativeWords, qqDuration, expected] of [[0, 20, 'qq'], [5, 22, 'kugou']]) {
+    const fetched = [];
+    const synthetic = (platform, duration, candidate) => ({
+      searchSongs: async () => [song({ platform, sourceId: platform, duration })],
+      fetchLyric: async () => { fetched.push(platform); return candidate; },
+    });
+    const qq = lyric(6, 100), kugou = lyric(6, 200);
+    const map = {
+      netease: { fetchLyric: async () => lyric(nativeWords, 0, true) },
+      qq: synthetic('qq', qqDuration, qq),
+      kugou: synthetic('kugou', 20, kugou),
+      kuwo: synthetic('kuwo', 20, lyric(6, 300)),
+      qishui: synthetic('qishui', 20.04, lyric(6, 400)),
+      spotify: synthetic('spotify', 20, lyric(0, 500)),
+    };
+    const amll = fakeAmll(() => amllHit(ttmlDoc({ trans: true })));
+    const appleMusic = fakeApple(() => appleHit(duetDoc(), { via: 'search', duration: 23 }));
+    const service = new LyricService(map, undefined, { amll, appleMusic });
+    const result = await service.fetchLyric(track);
+    assert.equal(result.identity.platform, expected);
+    assert.equal(result.provenance[0].platform, expected);
+    assert.equal(result.yrc, (expected === 'qq' ? qq : kugou).yrc, '直接使用选中版本的逐字时间轴');
+    assert.equal(result.coverage.wordLines, 6);
+    assert.equal(result.lines[0].translation, '译文0', '原平台的翻译仍可补回');
+    assert.equal(appleMusic.calls.length, 1);
+    assert.equal(amll.calls.length, 1);
+    assert.deepEqual(fetched.sort(), ['kugou', 'kuwo', 'qishui', 'qq', 'spotify']);
+    const { versions } = await service.listLyricVersions(track);
+    assert.equal(versions.find(v => v.platform === expected).durationDiffSec, 0);
+    const near = versions.find(v => v.platform === 'qishui').durationDiffSec;
+    assert.ok(near > 0 && near < .05, '很小的时长差也不能算作 0');
+  }
+});
+
+await test('自动歌词：时长有差异或未知的逐字版本可以补缺，正文仍用本平台的时间轴', async () => {
+  const track = song({ platform: 'netease', id: 'netease:900', sourceId: '900' });
+  const songLyric = partialWords(2, '网易云');
+  const full = partialWords(4, '别的平台');
+  const map = {
+    netease: { fetchLyric: async () => songLyric },
+    qq: { searchSongs: async () => [song({ duration: 22 })], fetchLyric: async () => full },
+  };
+  const amll = fakeAmll(() => amllHit(ttmlDoc()));
+  const result = await new LyricService(map, undefined, { amll }).fetchLyric(track);
+  assert.equal(result.identity.platform, 'netease');
+  assert.equal(result.coverage.wordLines, 4);
+  assert.ok(result.provenance.slice(1).some(p => p.gain.includes('words')));
+});
+
+await test('自动歌词：候选被截断且只剩 100% 的开头时，优先保留覆盖全曲的来源', async () => {
+  const track = song({ platform: 'netease', id: 'netease:900', sourceId: '900', duration: 100 });
+  const rows = Array.from({ length: 8 }, (_, i) => ({ timeMs: 1000 + 11000 * i, text: `正文第${i}句` }));
+  const main = { raw: '', lines: rows, yrc: rows.slice(0, 6).map(row => `[${row.timeMs},1000](${row.timeMs},1000,0)${row.text}`).join('\n') };
+  const cut = { ...main, lines: rows.slice(0, 4) };
+  const map = {
+    netease: { fetchLyric: async () => main },
+    qq: { searchSongs: async () => [song({ duration: 100 })], fetchLyric: async () => cut },
+  };
+  const result = await new LyricService(map).fetchLyric(track);
+  assert.equal(result.identity.platform, 'netease');
+  assert.equal(result.coverage.textLines, 8);
+  assert.equal(result.incomplete, true, '未满逐字走短缓存');
 });
 /** qq 自己（只有整句）+ netease 搜到一首（前 2 行逐字）+ AMLL（第一轮 id 命中，带逐字和翻译）+ Apple（按 id，带逐字和罗马音）。 */
 function manualSetup({ neteaseDuration = 21, appleImpl, amllImpl } = {}) {

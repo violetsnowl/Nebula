@@ -100,15 +100,17 @@ export function describeLyricEntry(provenance: LyricProvenanceItem[] | undefined
 export function describeVersion(v: Pick<DesktopLyricVersion, 'coverage' | 'durationDiffSec'>): string {
   const c = v.coverage;
   const total = Math.max(1, c.textLines);
-  const parts: string[] = [c.wordLines > 0 ? `逐字 ${Math.round((c.wordLines / total) * 100)}%` : '只有整句'];
+  const wordPercent = c.wordLines === total ? 100 : Math.min(99, Math.round((c.wordLines / total) * 100));
+  const parts: string[] = [c.wordLines > 0 ? `逐字 ${wordPercent}%` : '只有整句'];
   if (c.translatedLines / total >= 0.5) parts.push('翻译');
   if (c.romanLines / total >= 0.5) parts.push('罗马音');
   if (c.bgLines > 0) parts.push('和声');
   if (c.agentLines > 0) parts.push('对唱');
   const d = v.durationDiffSec;
   if (d !== null && d !== undefined && Number.isFinite(d)) {
-    const diff = `时长差 ${Math.round(Math.abs(d) * 10) / 10} 秒`;
-    parts.push(Math.abs(d) >= 2 ? `${diff}，可能不是同一版本` : diff);
+    const delta = Math.abs(d), rounded = Math.round(delta * 10) / 10;
+    const diff = delta > 0 && rounded === 0 ? '时长差不到 0.1 秒' : `时长差 ${rounded} 秒`;
+    parts.push(delta >= 2 ? `${diff}，可能不是同一版本` : diff);
   }
   return parts.join(' · ');
 }

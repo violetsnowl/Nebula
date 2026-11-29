@@ -159,6 +159,7 @@ export class SongResolver {
       this.health.delete(platform);
       const now = Date.now();
       return { url:direct.url, fallback, platform, sourceId:track.sourceId, trial:direct.trial, trialEndTime:direct.trialEndTime,
+        ...(Number.isFinite(track.duration) && track.duration > 0 ? {sourceDuration: track.duration} : {}),
         quality:direct.quality, playable:true, ...sourceTiming(platform,now,direct.expiresAt), ...(direct.trial ? {code:'TRIAL_ONLY' as const} : {}) };
     } catch(e) {
       if (codeOf(e) === 'NO_SOURCE') {
@@ -237,7 +238,7 @@ export class SongResolver {
               platform: alt.platform,
               sourceId: alt.sourceId,
               album: alt.album ?? track.album,
-              duration: alt.duration ?? track.duration,
+              duration: alt.duration ?? 0,
               extra: alt.extra ?? (alt.albumId ? { albumId: alt.albumId } : undefined),
             };
             const started = Date.now();
@@ -411,7 +412,7 @@ export class SongResolver {
                 platform: targetPlatform,
                 sourceId: alt.sourceId,
                 album: alt.album ?? track.album,
-                duration: alt.duration ?? track.duration,
+                duration: alt.duration ?? 0,
                 extra: alt.extra ?? (alt.albumId ? { albumId: alt.albumId } : undefined),
               }];
             } else {

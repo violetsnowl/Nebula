@@ -126,7 +126,7 @@ export function LyricVersionsPanel({ lyricInfo, onClose }: { lyricInfo: LyricSou
   const isPicked = (v: DesktopLyricPick) => pick?.platform === v.platform && pick.sourceId === v.sourceId;
   // 选过的来源这次没列出来（没取到）：仍然显示成一行，勾在它上面，不然哪一行都没勾
   const orphan = pick && !versions.some(isPicked) ? pick : null;
-  const autoDesc = !pick && lyricInfo?.provenance?.length ? describeAutoSource(lyricInfo.provenance) : '各家歌词合并，缺的互相补';
+  const autoDesc = !pick && lyricInfo?.provenance?.length ? describeAutoSource(lyricInfo.provenance) : '选最匹配的逐字版本，再补缺失内容';
   const others = versions.length + (orphan ? 1 : 0);
 
   return (
@@ -137,7 +137,7 @@ export function LyricVersionsPanel({ lyricInfo, onClose }: { lyricInfo: LyricSou
       </button>
       <div className="lv-head">
         <h3 className="lv-title">歌词版本</h3>
-        <p className="lv-sub">选一份，这首歌以后都用它；改回「自动」就恢复合并。</p>
+        <p className="lv-sub">选一份，这首歌以后都用它。改回「自动」后由系统选词。</p>
       </div>
       <div className="lp-pane-body lv-body" ref={bodyRef}>
         <div className="lv-list" role="radiogroup" aria-label="歌词版本">

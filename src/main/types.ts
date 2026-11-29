@@ -136,6 +136,8 @@ export interface ResolveResult {
   fallback: boolean;
   platform: Platform;
   sourceId: string;
+  /** Duration of the selected recording, in seconds, when known. */
+  sourceDuration?: number;
   trial?: boolean;
   trialEndTime?: number;
   quality?: string;

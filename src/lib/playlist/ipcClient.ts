@@ -36,6 +36,7 @@ export interface DesktopResolveResult {
   fallback: boolean;
   platform: string;
   sourceId: string;
+  sourceDuration?: number;
   trial?: boolean;
   trialEndTime?: number;
   quality?: string;
@@ -373,7 +374,12 @@ export function toFrontendTrack(
 
 /** 解析结果里的兜底平台（主平台直取时为空）。 */
 export function viaOf(r: DesktopResolveResult): Track['via'] {
-  return r.fallback && r.platform && r.sourceId ? { platform: r.platform, sourceId: r.sourceId } : undefined;
+  if (!r.fallback || !r.platform || !r.sourceId) return undefined;
+  return {
+    platform: r.platform,
+    sourceId: r.sourceId,
+    ...(r.sourceDuration ? { duration: r.sourceDuration } : {}),
+  };
 }
 
 /** 实际供流平台上的这首歌（音质列表 / 音质切换用）：有兜底平台时换成兜底平台的身份，不带旧地址。 */
@@ -389,6 +395,7 @@ export function streamTrack(t: Track): DesktopTrack {
     id: `${t.via.platform}:${t.via.sourceId}`,
     platform: t.via.platform,
     sourceId: t.via.sourceId,
+    duration: t.via.duration ?? viaAlt?.duration ?? b.duration,
     originalUrl: '',
     extra: viaExtra,
     altSources: undefined,
