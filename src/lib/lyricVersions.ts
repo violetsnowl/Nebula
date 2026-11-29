@@ -51,7 +51,7 @@ export function lyricSourceShort(platform: string): string {
   return SHORT_NAMES[platform] ?? lyricSourceName(platform);
 }
 
-const GAIN_LABELS: Record<string, string> = { words: '逐字', translation: '翻译', roman: '罗马音', bg: '和声' };
+const GAIN_LABELS: Record<string, string> = { words: '逐字', translation: '翻译', roman: '罗马音', bg: '和声', duet: '对唱' };
 
 /**
  * 自动合并结果的来源说明：第一项是正文，后面每项写「X 补逐字」；能区分补了什么就写具体的（逐字 / 翻译 / 罗马音 / 和声），区分不了写「X 补全」。

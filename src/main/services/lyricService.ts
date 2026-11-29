@@ -23,8 +23,8 @@ import { LyricCache } from './lyricCache';
 import { LyricOverrides, clampLyricOffset } from './lyricOverrides';
 import { applyLyricOffset } from './lyricOffset';
 import { withRequestScope, throwIfCancelled, requestScope } from '../requestScope';
-import { closeBrackets, enrichAligned, lyricComplete, lyricCoverage, lyricScript, lyricTruncated, snapLinesToWords } from './lyricAlignment';
-import type { AmllSource } from './amllLyrics';
+import { closeBrackets, enrichAligned, lyricComplete, lyricCoverage, lyricScript, lyricTruncated, sameLyricTimeline, snapLinesToWords, supplementVocals } from './lyricAlignment';
+import type { AmllNamedHit, AmllSource } from './amllLyrics';
 import type { AppleLyricsSource } from './appleMusicLyrics';
 import { LYRIC_ID_ORDER, lyricIdsOf, mergeLyricIds, type LyricIdKey, type LyricIds } from './lyricSourceIds';
 
@@ -91,6 +91,7 @@ export interface LyricExtraSources {
 /** 新来源各自的预算（毫秒）：AMLL 第一轮与搜索并行；第二轮在搜索结束后，只用剩下的时间。 */
 const AMLL_BUDGET_MS = 3500;
 const AMLL_SECOND_BUDGET_MS = 2500;
+const AMLL_SEARCH_BUDGET_MS = 4500;
 const APPLE_BUDGET_MS = 4200;
 /** 主歌词已经够好时顺手再查一次 AMLL（只为补和声 / 对唱归属，#199）：预算很小，不能拖慢一首本来就齐的歌。 */
 const AMLL_RICH_BUDGET_MS = 1200;
@@ -99,7 +100,37 @@ const NCM_PRESEARCH_MS = 1500;
 
 /** trusted 表示按 id 确认是同一录音，时长缺失时仍有依据使用其时间轴。 */
 interface LyricHit { lyric: Lyric; duration: number; trusted: boolean }
+interface AmllIdResult { hit: LyricHit | null; failed: boolean }
 type LyricCoverage = ReturnType<typeof lyricCoverage>;
+type LookupScope = { detached: true; signal: AbortSignal };
+
+interface PendingResult<T> { promise: Promise<T>; value?: T }
+function observe<T>(pending: Promise<T>): PendingResult<T> {
+  const result: PendingResult<T> = { promise: pending.then(value => { result.value = value; return value; }) };
+  return result;
+}
+
+interface ExtraLookups {
+  byId: PendingResult<AmllIdResult>;
+  apple: PendingResult<LyricHit | null>;
+  named: PendingResult<AmllNamedHit[]>;
+}
+
+function readyExtras(lookups: ExtraLookups) {
+  const named = lookups.named.value;
+  return { amll: lookups.byId.value?.hit ?? undefined, apple: lookups.apple.value ?? undefined, named: named?.length ? named : undefined };
+}
+
+function namedAmllHit(rows: AmllNamedHit[], reference: Lyric | null): LyricHit | null {
+  const hit = rows.find(row => !row.needsAlignment || (reference && sameLyricTimeline(reference, row.lyric)));
+  if (!hit) return null;
+  const sourceId = `record:${hit.id}`;
+  return {
+    lyric: { ...hit.lyric, identity: { platform: 'amll', sourceId }, provenance: [{ platform: 'amll', sourceId, kind: 'fallback' }] },
+    duration: 0,
+    trusted: false,
+  };
+}
 
 const knownDuration = (duration: number): boolean => Number.isFinite(duration) && duration > 0;
 
@@ -145,13 +176,13 @@ function betterLyricVersion(base: Lyric | null, hits: Array<LyricHit | null>, du
   return ranked[0]?.hit;
 }
 
-function mergeLyricHits(base: Lyric | null, hits: Array<LyricHit | null>, duration: number): Lyric | null {
+function mergeLyricHits(base: Lyric | null, hits: Array<LyricHit | null>, duration: number, vocals: boolean): Lyric | null {
   let best = base;
   for (const hit of hits) {
     if (!hit) continue;
     const { lyric } = hit;
     if (best) {
-      best = enrichAligned(best, lyric);
+      best = enrichAligned(best, lyric, vocals);
     } else {
       // 没有正文锚点时，只保留时长接近或按 ID 确认的时间轴。
       const sameTimeline = usableTimeline(hit, durationDifference(hit.duration, duration));
@@ -167,7 +198,7 @@ function mergeLyricHits(base: Lyric | null, hits: Array<LyricHit | null>, durati
   let words = coverage.wordLines, chosen: LyricHit | undefined;
   for (const hit of hits) {
     if (!hit) continue;
-    const single = enrichAligned(base, hit.lyric), count = lyricCoverage(single).wordLines;
+    const single = enrichAligned(base, hit.lyric, vocals), count = lyricCoverage(single).wordLines;
     if (count > words) {
       best = single;
       words = count;
@@ -177,7 +208,7 @@ function mergeLyricHits(base: Lyric | null, hits: Array<LyricHit | null>, durati
   if (chosen) {
     for (const hit of hits) {
       if (!hit || hit === chosen) continue;
-      const next = enrichAligned(best, hit.lyric);
+      const next = enrichAligned(best, hit.lyric, vocals);
       if (lyricCoverage(next).wordLines >= words) best = next;
     }
   }
@@ -209,13 +240,13 @@ export class LyricService {
    * fromSearch：第二轮用的是「按歌名搜到的网易云 / QQ 那首」的 id——那首只是歌名评分过线、不是严格确认的同一录音，
    * 所以命中后不算 trusted，时长取那首的时长，照常按「时长差 ≤2 秒」判断能不能保留逐字。
    */
-  private async amllHit(ids: LyricIds, budgetMs: number, fromSearch?: (key: LyricIdKey, id: string) => number): Promise<{ hit: LyricHit | null; failed: boolean }> {
+  private async amllHit(ids: LyricIds, budgetMs: number, fromSearch?: (key: LyricIdKey, id: string) => number, scope?: LookupScope): Promise<AmllIdResult> {
     if (!this.extra.amll || !LYRIC_ID_ORDER.some((k) => ids[k] !== undefined)) return { hit: null, failed: false }; // 没有任何可查的 id 就不查
     const amll = this.extra.amll;
     try {
       // 自己再卡一道预算：来源卡住也只拖到预算为止，不会拖到整体 8.5 秒把别的结果一起丢掉
-      const hit = await withRequestScope(budgetMs, () => amll.lookup(ids));
-      if (!hit?.lyric?.lines?.length) return { hit: null, failed: false };
+      const hit = await withRequestScope(budgetMs, () => amll.lookup(ids), scope);
+      if (!hit?.lyric?.lines?.some(line => line.text.trim())) return { hit: null, failed: false };
       const sourceId = `${hit.matchedBy}:${hit.id}`;
       const lyric = { ...hit.lyric, identity: { platform: 'amll', sourceId }, provenance: [{ platform: 'amll', sourceId, kind: 'fallback' as const }] };
       if (fromSearch) return { hit: { lyric, duration: fromSearch(hit.matchedBy, hit.id) || 0, trusted: false }, failed: false };
@@ -226,11 +257,11 @@ export class LyricService {
   }
 
   /** Apple Music 查一次；任何失败都当没有。 */
-  private async appleHit(track: Track, origin?: Track): Promise<LyricHit | null> {
+  private async appleHit(track: Track, origin?: Track, scope?: LookupScope): Promise<LyricHit | null> {
     if (!this.extra.appleMusic) return null;
     const apple = this.extra.appleMusic;
     try {
-      const hit = await withRequestScope(APPLE_BUDGET_MS, () => apple.lookup(track, origin));
+      const hit = await withRequestScope(APPLE_BUDGET_MS, () => apple.lookup(track, origin), scope);
       if (!hit?.lyric?.lines?.length) return null;
       return {
         lyric: { ...hit.lyric, identity: { platform: 'applemusic', sourceId: hit.catalogId }, provenance: [{ platform: 'applemusic', sourceId: hit.catalogId, kind: 'fallback' }] },
@@ -240,6 +271,65 @@ export class LyricService {
     } catch {
       return null;
     }
+  }
+
+  private startExtraLookups(track: Track, origin?: Track, signal?: AbortSignal, knownLookup?: Promise<AmllIdResult>): ExtraLookups {
+    const scope: LookupScope | undefined = signal && { detached: true, signal };
+    const ids = mergeLyricIds(lyricIdsOf(track), lyricIdsOf(origin));
+    const byId = observe(knownLookup ?? this.amllHit(ids, AMLL_BUDGET_MS, undefined, scope));
+    const apple = observe(this.appleHit(track, origin, scope));
+    const amll = this.extra.amll;
+    const named = observe(byId.promise.then(result => {
+      if (result.hit || result.failed || !amll?.search) return [];
+      return withRequestScope(AMLL_SEARCH_BUDGET_MS, () => amll.search!(track), scope).catch(() => []);
+    }));
+    return { byId, apple, named };
+  }
+
+  private composeAutomaticLyric(track: Track, base: Lyric | null, hits: Array<LyricHit | null>, extras: ReturnType<typeof readyExtras>): Lyric | null {
+    const available = [...hits, extras.amll, extras.apple];
+    const named = available.some(hit => hit?.lyric.identity?.platform === 'amll') ? null : namedAmllHit(extras.named ?? [], base);
+    let lyric = base;
+    if (named && (!base || !hasFullWordTiming(lyricCoverage(base)))) {
+      lyric = mergeLyricHits(base, [named], track.duration, false);
+    }
+    if (!lyric) return null;
+    const seen = new Set<Lyric>();
+    const vocalSources = [...available, named].flatMap(hit => {
+      const donor = hit?.lyric, source = donor?.identity?.platform;
+      if (!donor || (source !== 'amll' && source !== 'applemusic') || seen.has(donor)) return [];
+      seen.add(donor);
+      return [donor];
+    });
+    return vocalSources.length ? supplementVocals(lyric, vocalSources) : lyric;
+  }
+
+  private finalizeLyric(track: Track, lyric: Lyric, manual: boolean): Promise<Lyric> {
+    const coverage = lyricCoverage(lyric);
+    const incomplete = !!lyric.incomplete || (!manual && !hasFullWordTiming(coverage)) || !lyricComplete(lyric) || lyricTruncated(lyric, track.duration);
+    return withLocalRoman({ ...lyric, coverage, incomplete });
+  }
+
+  private lyricBackfills = new Map<string, AbortController>();
+
+  /** 慢结果只更新仍然对应首包的缓存，不参与切歌等待。 */
+  private backfillLyric(track: Track, base: Lyric | null, result: Lyric | null, hits: Array<LyricHit | null>,
+    lookups: ExtraLookups, control: AbortController, served?: ReturnType<typeof readyExtras>): void {
+    if (!this.cache || control.signal.aborted) return;
+    const key = this.keyOf(track);
+    this.lyricBackfills.get(key)?.abort();
+    this.lyricBackfills.set(key, control);
+    void Promise.all([lookups.byId.promise, lookups.apple.promise, lookups.named.promise]).then(async () => {
+      if (control.signal.aborted) return;
+      const latest = readyExtras(lookups);
+      if (served && latest.amll === served.amll && latest.apple === served.apple && latest.named === served.named) return;
+      const upgraded = this.composeAutomaticLyric(track, base, hits, latest);
+      if (!upgraded || upgraded === base || upgraded === result) return;
+      const finished = await this.finalizeLyric(track, upgraded, false);
+      if (!control.signal.aborted) this.cache?.upgrade?.(track.platform, track.sourceId, result, finished);
+    }).catch(() => {}).finally(() => {
+      if (this.lyricBackfills.get(key) === control) this.lyricBackfills.delete(key);
+    });
   }
 
   private lyricJobs=new Map<string,{control:AbortController;users:number;done:boolean;promise:Promise<Lyric|null>}>();
@@ -259,7 +349,7 @@ export class LyricService {
    * 自动选词和版本列表共用候选来源。AMLL、Apple 和各平台并行取词，结果按固定顺序返回。
    * 必须在 withRequestScope 里调用（取消 / 整体截止由外层负责）。
    */
-  private async gatherHits(track: Track, origin?: Track, preNetease?: Promise<Track[]|null>, preAmll?: ReturnType<LyricService['amllHit']>): Promise<Array<LyricHit|null>> {
+  private async gatherHits(track: Track, origin?: Track, preNetease?: Promise<Track[]|null>, preAmll?: Promise<AmllIdResult>, preApple?: Promise<LyricHit|null>): Promise<Array<LyricHit|null>> {
       const original = origin && origin.platform !== track.platform &&
         (origin.platform === 'spotify' || origin.platform === 'qishui')
         ? origin : undefined;
@@ -271,7 +361,7 @@ export class LyricService {
       );
       const ids=mergeLyricIds(lyricIdsOf(track),lyricIdsOf(origin));
       // AMLL 第一轮可能已经在取主歌词时并行发出（见 fetchLyricBase），直接复用
-      const amllFirst=preAmll ?? this.amllHit(ids,AMLL_BUDGET_MS),apple=this.appleHit(track,origin);
+      const amllFirst=preAmll ?? this.amllHit(ids,AMLL_BUDGET_MS),apple=preApple ?? this.appleHit(track,origin);
       const originalLyric = original ? this.fetchOne(original, 'fallback').catch(() => null) : Promise.resolve(null);
       const candidates=await Promise.all(sources.map(async platform=>{
         try{
@@ -307,14 +397,26 @@ export class LyricService {
   /** 自动合并的歌词（缓存里存的就是这一份，没有时间微调）；用户指定了来源就用指定的那份做正文。 */
   private async fetchLyricBase(track: Track, signal?:AbortSignal, origin?: Track): Promise<Lyric|null> {
     if(signal?.aborted)return null;
-    const cached=this.cache?.get(track.platform,track.sourceId);if(cached)return withLocalRoman(cached);
     const key=this.keyOf(track);
+    const chosen=this.overrides?.get(key)?.pick;
+    const hasExtras=!!(this.extra.amll || this.extra.appleMusic);
+    const cached=this.cache?.get(track.platform,track.sourceId);
+    if(cached){
+      // 兼容已经缓存的歌词。先返回，再查补充层，保留原缓存的正文过期时间。
+      if(!chosen && hasExtras && !this.lyricBackfills.has(key)){
+        const control=new AbortController();
+        const lookups=this.startExtraLookups(track,origin,control.signal);
+        this.backfillLyric(track,cached,cached,[],lookups,control);
+      }
+      return withLocalRoman(cached);
+    }
     const pending=this.lyricJobs.get(key);if(pending && !pending.control.signal.aborted)return this.consumeLyric(pending,signal);
     const job={control:new AbortController(),users:0,done:false,promise:Promise.resolve(null) as Promise<Lyric|null>};
     let best:Lyric|null=null;
-    const chosen=this.overrides?.get(key)?.pick;
     // 选中的那一份取到了才算 manual；取不到就退回自动（不能让这首歌没歌词）
     let manual=false;
+    let lookups:ExtraLookups|undefined;
+    let vocalHits:Array<LyricHit|null>=[];
     const isChosen=(l:Lyric|undefined)=>manual && !!chosen && l?.identity?.platform===chosen.platform && l.identity.sourceId===chosen.sourceId;
     const task=withRequestScope(8500,async()=>{
       // AMLL 大多只按网易云 id 收录：不是网易云出声、手上也没有网易云 id 的歌，一开始就并行搜一次网易云同一首（#206）。
@@ -323,20 +425,20 @@ export class LyricService {
       const ne=this.adapters.netease;
       const preNetease=!ids.ncm && this.extra.amll && track.platform!=='netease' && ne?.searchSongs
         ? withRequestScope(NCM_PRESEARCH_MS,()=>ne.searchSongs!(searchKeyword(track),10)).catch(()=>null) : undefined;
-      // AMLL 按已知 id 的那一轮和取主歌词同时发（#213）：够好时补和声 / 对唱不再多等一整轮；不够好时补全复用它
-      const amllEarly=this.amllHit(ids,AMLL_BUDGET_MS);
+      if(!chosen && hasExtras)lookups=this.startExtraLookups(track,origin,job.control.signal);
+      const amllEarly=lookups?.byId.promise ?? this.amllHit(ids,AMLL_BUDGET_MS);
       if(chosen){
         best=await this.fetchPicked(track,chosen);
         throwIfCancelled();
         manual=!!best;
+        if(!manual && hasExtras)lookups=this.startExtraLookups(track,origin,job.control.signal,amllEarly);
       }
       if(!best)best=await this.fetchOne(track,'primary');
       if (!manual && best && !lyricCoverage(best).textLines) best = null;
       const completeWords = best && knownDuration(track.duration) && hasFullWordTiming(lyricCoverage(best));
       // 手动保留原有补缺条件。自动只在本平台逐字齐全时跳过其他版本。
       if(best && (manual || completeWords) && lyricComplete(best) && !lyricTruncated(best,track.duration)){
-        // 只按已知 id 查一次 AMLL（不查 Apple、不搜别的平台）：它带和声 / 对唱归属，主歌词没有这两样；只补缺的层，不动已有的。没命中 / 失败照旧返回
-        // 主歌词回来后最多再等 AMLL_RICH_BUDGET_MS（它早就在路上了）
+        // 保留按 id 查 AMLL 的原等待窗口。Apple 和歌名补查只取已经完成的结果。
         const early=await Promise.race([amllEarly,new Promise<null>(r=>setTimeout(()=>r(null),AMLL_RICH_BUDGET_MS))]);
         let hit=early?.hit??null;
         if(!hit && early && !early.failed){
@@ -347,10 +449,12 @@ export class LyricService {
           if(ncm && ncm!==ids.ncm)hit=(await this.amllHit({ncm},AMLL_RICH_BUDGET_MS)).hit;
         }
         throwIfCancelled();
-        return hit && !isChosen(hit.lyric)?enrichAligned(best,hit.lyric):best;
+        vocalHits=[hit];
+        return hit && !isChosen(hit.lyric)?enrichAligned(best,hit.lyric,manual):best;
       }
       // 补丁里跳过选中的那一份（它已经是正文）
-      let hits=(await this.gatherHits(track,origin,preNetease,amllEarly)).map(h=>h && isChosen(h.lyric)?null:h);
+      let hits=(await this.gatherHits(track,origin,preNetease,amllEarly,lookups?.apple.promise)).map(h=>h && isChosen(h.lyric)?null:h);
+      vocalHits=hits;
       const better = manual ? undefined : betterLyricVersion(best, hits, track.duration);
       if (better) {
         const previous = best;
@@ -360,13 +464,13 @@ export class LyricService {
           supplements.unshift({ lyric: previous, duration: track.duration, trusted: true });
           // 没有满逐字版本时，保留原时间轴能补得更全的结果。
           if (!hasFullWordTiming(lyricCoverage(better.lyric))) {
-            const alternative = mergeLyricHits(best, supplements, track.duration);
-            const original = mergeLyricHits(previous, hits, track.duration);
+            const alternative = mergeLyricHits(best, supplements, track.duration, manual);
+            const original = mergeLyricHits(previous, hits, track.duration, manual);
             if (original && alternative && compareWordCoverage(lyricCoverage(original), lyricCoverage(alternative)) >= 0) return original;
             return alternative;
           }
         }
-        return mergeLyricHits(best, supplements, track.duration);
+        return mergeLyricHits(best, supplements, track.duration, manual);
       }
       // 主歌词被截断（#201）：别家有一份明显更全的（句数多一半以上、往后多出 20 秒以上）就改用它做正文——合并只往已有的句子上补，补不出缺的后半段。
       // 手动选的不换。更全的那份挪到最前面当正文，其余照固定顺序补；截断的主歌词不再参与。
@@ -379,15 +483,18 @@ export class LyricService {
         });
         if(fuller>=0){best=null;hits=[hits[fuller]!,...hits.filter((_,i)=>i!==fuller)];}
       }
-      return mergeLyricHits(best, hits, track.duration);
-    },{detached:true,signal:job.control.signal}).catch(()=>best).then(async lyric=>{
-      if(!lyric || job.control.signal.aborted)return null;
-      const coverage=lyricCoverage(lyric);
-      const incomplete=!!lyric.incomplete || (!manual && !hasFullWordTiming(coverage)) || !lyricComplete(lyric) || lyricTruncated(lyric,track.duration);
-      const result=await withLocalRoman({...lyric,coverage,incomplete});
+      return mergeLyricHits(best, hits, track.duration, manual);
+    },{detached:true,signal:job.control.signal}).catch(()=>best).then(async base=>{
+      if(job.control.signal.aborted)return null;
+      const served=lookups && readyExtras(lookups);
+      const lyric=served ? this.composeAutomaticLyric(track,base,vocalHits,served) : base;
+      const result=lyric ? await this.finalizeLyric(track,lyric,manual) : null;
       if(job.control.signal.aborted)return null;
       // 选中的那份这次没取到、退回了自动：不写缓存，否则自动结果会盖住用户的选择最长 30 天；下次再按选择重试
-      if(!(chosen && !manual))this.cache?.set(track.platform,track.sourceId,result);
+      if(!(chosen && !manual)){
+        if(result)this.cache?.set(track.platform,track.sourceId,result);
+        if(lookups)this.backfillLyric(track,base,result,vocalHits,lookups,job.control,served);
+      }
       return result;
     }).finally(()=>{job.done=true;if(this.lyricJobs.get(key)===job)this.lyricJobs.delete(key);});
     job.promise=task;this.lyricJobs.set(key,job);return this.consumeLyric(job,signal);
@@ -420,6 +527,12 @@ export class LyricService {
     if(hit && Date.now()-hit.at<VERSION_TTL_MS)return mark(hit.lyric);
     this.versionCache.delete(k);
     if(pick.platform==='amll'){
+      const record=/^record:(\d{1,20})$/.exec(pick.sourceId);
+      const amll=this.extra.amll;
+      if(record && amll?.lookupRecord){
+        const lyric=await withRequestScope(AMLL_BUDGET_MS,()=>amll.lookupRecord!(record[1]!)).catch(()=>null);
+        return mark(lyric && {...lyric,identity:pick});
+      }
       const m=/^([a-z]+):(.+)$/.exec(pick.sourceId),key=m?.[1] as LyricIdKey|undefined;
       if(!m || !key || !LYRIC_ID_ORDER.includes(key))return null;
       return mark((await this.amllHit({[key]:m[2]},AMLL_BUDGET_MS)).hit?.lyric ?? null);
@@ -439,12 +552,14 @@ export class LyricService {
    */
   async listLyricVersions(track: Track, signal?: AbortSignal, origin?: Track): Promise<LyricVersions> {
     const choice=this.overrides?.get(this.keyOf(track));
-    let own:Lyric|null=null,hits:Array<LyricHit|null>=[];
+    let own:Lyric|null=null,hits:Array<LyricHit|null>=[],named:AmllNamedHit[]=[];
     // 谁先到谁先落地：整体超时 / 取消时，已经取到的仍然保留
     await withRequestScope(VERSIONS_BUDGET_MS,async()=>{
+      const extra=this.startExtraLookups(track,origin);
       await Promise.all([
         this.fetchOne(track,'primary').then(v=>{own=v;}).catch(()=>{}),
-        this.gatherHits(track,origin).then(v=>{hits=v;}).catch(()=>{}),
+        this.gatherHits(track,origin,undefined,extra.byId.promise,extra.apple.promise).then(v=>{hits=v;}).catch(()=>{}),
+        extra.named.promise.then(v=>{named=v;}),
       ]);
     },{detached:true,signal}).catch(()=>{});
     const versions:LyricVersion[]=[];
@@ -457,6 +572,11 @@ export class LyricService {
     // 赋值发生在上面的闭包里，TS 看不到，显式声明类型
     const ownLyric=own as Lyric|null;
     if(ownLyric)push(ownLyric,null);
+    if(!hits.some(hit=>hit?.lyric.identity?.platform==='amll')){
+      const reference=[ownLyric,...hits.map(hit=>hit?.lyric)].find(lyric=>lyric && lyricCoverage(lyric).textLines) ?? null;
+      const fromName=namedAmllHit(named,reference);
+      if(fromName)hits.unshift(fromName);
+    }
     for(const h of hits){
       if(!h)continue;
       push(h.lyric, durationDifference(h.duration, track.duration));
@@ -478,6 +598,8 @@ export class LyricService {
     this.cache?.delete(track.platform,track.sourceId);
     const job=this.lyricJobs.get(key);
     if(job){job.control.abort();this.lyricJobs.delete(key);}
+    this.lyricBackfills.get(key)?.abort();
+    this.lyricBackfills.delete(key);
   }
 
   private consumeLyric(job:{control:AbortController;users:number;done:boolean;promise:Promise<Lyric|null>},signal?:AbortSignal):Promise<Lyric|null> {

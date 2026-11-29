@@ -38,6 +38,13 @@ export class LyricCache {
     const keys=Object.keys(this.data).sort((a,b)=>this.data[a]!.at-this.data[b]!.at);
     keys.slice(0,Math.max(0,keys.length-500)).forEach(k=>delete this.data[k]);this.schedule();
   }
+  /** 后到的补充层只更新首包对应的记录，并保留正文的缓存时间。 */
+  upgrade(platform:string,id:string,expected:Lyric|null,lyric:Lyric):void {
+    if(this.get(platform,id)!==expected || !valid(lyric))return;
+    const row=this.data[`${platform}:${id}`];
+    if(row){row.lyric=lyric;this.schedule();}
+    else this.set(platform,id,lyric);
+  }
   /** 手动换歌词后作废这一首的缓存。 */
   delete(platform:string,id:string):void {
     if(delete this.data[`${platform}:${id}`])this.schedule();

@@ -353,20 +353,91 @@ const shiftBg=(bg:NonNullable<LyricLine['bg']>,by:number):NonNullable<LyricLine[
  * 和声（背景人声）与对唱归属（agent）也一起补（#199）：本行没有、对方这行有就挂上；agent 只在对方整首至少两种不同的归属都出现过时才补
  * （只有一种说明对方没真正区分歌手，补上去会把本来的独唱歌染成对唱）。没有增益返回 null。
  */
-export function fillTextLayers(base:Lyric,other:Lyric):{lyric:Lyric;pairs:number}|null {
+function pairTextRows(base:Lyric,other:Lyric,offset=0) {
   const rows=textRows(base).sort((a,b)=>a.timeMs-b.timeMs),theirs=textRows(other).sort((a,b)=>a.timeMs-b.timeMs);
   if(rows.length<3 || theirs.length<3)return null;
-  const pairs=pairRowsToWords(rows,theirs);
+  const shifted=offset ? theirs.map(row=>({...row,timeMs:row.timeMs+offset})) : theirs;
+  const pairs=pairRowsToWords(rows,shifted);
   if(pairs.length<3)return null;
   const deltas=pairs.map(([r,o])=>Math.abs(o.timeMs-r.timeMs)).sort((a,b)=>a-b);
   if(deltas[Math.floor(deltas.length/2)]!>600)return null;
+  return {rows,theirs,pairs};
+}
+
+/** 同名同歌手的不同专辑，仍须在整首的大部分歌词行上对齐，才算确认时间轴。 */
+export function sameLyricTimeline(base:Lyric,other:Lyric):boolean {
+  const offset=alignTimelines(base,other)?.offsetMs ?? 0;
+  const matched=pairTextRows(base,other,offset);
+  if(!matched)return false;
+  const {rows,theirs,pairs}=matched;
+  const distinct=new Set(pairs.map(([row])=>identityText(row.text)));
+  return distinct.size>=3 && pairs.length>=Math.max(rows.length,theirs.length)*.8;
+}
+
+type ProvenanceItem=NonNullable<Lyric['provenance']>[number];
+
+/** 自动模式独立合并和声与演唱者归属，只写 bg / agent 和来源记录。 */
+export function supplementVocals(base:Lyric,sources:Lyric[]):Lyric {
+  const duet=(pairs:Array<[LyricLine,LyricLine]>)=>{
+    const agents=new Map<LyricLine,NonNullable<LyricLine['agent']>>();
+    for(const [row,from] of pairs)if(from.agent)agents.set(row,from.agent);
+    const singers=new Set(agents.values());
+    return singers.has('v1') && singers.has('v2') ? agents : new Map<LyricLine,NonNullable<LyricLine['agent']>>();
+  };
+  let agents=duet(base.lines.map(row=>[row,row]));
+  let duetSource:ProvenanceItem|undefined;
+  const harmonies=new Map<LyricLine,{bg:NonNullable<LyricLine['bg']>;source:ProvenanceItem}>();
+  for(const lyric of sources){
+    if(!lyric.identity || !lyric.lines.some(row=>row.bg?.text?.trim() || row.agent))continue;
+    const offset=alignTimelines(base,lyric)?.offsetMs ?? 0;
+    const matched=pairTextRows(base,lyric,offset);
+    if(!matched)continue;
+    const {pairs}=matched;
+    const source:ProvenanceItem={...lyric.identity,kind:'enrichment',anchors:pairs.length};
+    for(const [row,from] of pairs){
+      if(!from.bg?.text.trim())continue;
+      const existing=harmonies.get(row)?.bg ?? row.bg;
+      if(existing?.text.trim() && (existing.words?.length || !from.bg.words?.length))continue;
+      harmonies.set(row,{bg:shiftBg(from.bg,row.timeMs-from.timeMs+offset),source});
+    }
+    const candidate=duet(pairs);
+    if(candidate.size>agents.size){ agents=candidate; duetSource=source; }
+  }
+  if(!harmonies.size && !duetSource)return base;
+  const lines=base.lines.map(row=>{
+    const harmony=harmonies.get(row);
+    if(!harmony && !duetSource)return row;
+    return {...row,...(harmony?{bg:harmony.bg}:{}),...(duetSource?{agent:agents.get(row)}:{})};
+  });
+  const provenance=(base.provenance || []).flatMap(p=>{
+    if(!duetSource || !p.gain?.includes('duet'))return [p];
+    const gain=p.gain.filter(g=>g!=='duet');
+    return gain.length?[{...p,gain}]:[];
+  });
+  const add=(source:ProvenanceItem,gain:'bg'|'duet')=>{
+    const index=provenance.findIndex(p=>p.kind==='enrichment' && p.platform===source.platform && p.sourceId===source.sourceId);
+    if(index<0)provenance.push({...source,gain:[gain]});
+    else {
+      const previous=provenance[index]!;
+      if(!previous.gain?.includes(gain))provenance[index]={...previous,gain:[...(previous.gain ?? []),gain]};
+    }
+  };
+  for(const source of new Set([...harmonies.values()].map(x=>x.source)))add(source,'bg');
+  if(duetSource)add(duetSource,'duet');
+  return {...base,lines,provenance};
+}
+
+export function fillTextLayers(base:Lyric,other:Lyric,vocals=true):{lyric:Lyric;pairs:number}|null {
+  const matched=pairTextRows(base,other);
+  if(!matched)return null;
+  const {pairs,theirs}=matched;
   const ownRoman=romanRows(base),theirRoman=romanRows(other);
   const translation=new Map<LyricLine,string>(),addRoman:LyricLine[]=[],extra=new Map<LyricLine,Partial<LyricLine>>();
-  const fillAgent=new Set(theirs.map(o=>o.agent).filter(Boolean)).size>=2;
+  const fillAgent=vocals && new Set(theirs.map(o=>o.agent).filter(Boolean)).size>=2;
   for(const [row,o] of pairs){
     if(!row.translation?.trim() && o.translation?.trim())translation.set(row,o.translation);
     const patch:Partial<LyricLine>={};
-    if(!row.bg?.text?.trim() && o.bg?.text?.trim())patch.bg=shiftBg(o.bg,row.timeMs-o.timeMs);
+    if(vocals && !row.bg?.text?.trim() && o.bg?.text?.trim())patch.bg=shiftBg(o.bg,row.timeMs-o.timeMs);
     if(!row.agent && fillAgent && o.agent)patch.agent=o.agent;
     if(patch.bg || patch.agent)extra.set(row,patch);
     if(ownRoman.some(r=>Math.abs(r.timeMs-row.timeMs)<=ROMAN_WINDOW_MS))continue;
@@ -383,7 +454,7 @@ export function fillTextLayers(base:Lyric,other:Lyric):{lyric:Lyric;pairs:number
   return {lyric:next,pairs:pairs.length};
 }
 
-export function enrichAligned(base:Lyric,other0:Lyric):Lyric {
+export function enrichAligned(base:Lyric,other0:Lyric,vocals=true):Lyric {
   // 补丁自己的普通行和逐字行也可能差几百毫秒：先校准，否则固定偏移那条路同样会被 250ms 规则卡掉（正式流程里取回时已校准，这里兜底）
   const other=snapLinesToWords(other0);
   const before=lyricCoverage(base);
@@ -396,7 +467,7 @@ export function enrichAligned(base:Lyric,other0:Lyric):Lyric {
   if(!alignment){
     // 固定偏移对不上：逐行补逐字（#196），再逐行补翻译 / 罗马音（#197）。
     const merged=mergeWordsByLine(base,other);
-    const layers=fillTextLayers(merged?.lyric ?? base,other);
+    const layers=fillTextLayers(merged?.lyric ?? base,other,vocals);
     const next=layers?.lyric ?? merged?.lyric;
     if(!next || !gained(next))return base;
     return {...next,provenance:[...(base.provenance || []),{...from,kind:'enrichment',anchors:Math.max(merged?.pairs ?? 0,layers?.pairs ?? 0),gain:gainOf(next)}]};
@@ -424,7 +495,7 @@ export function enrichAligned(base:Lyric,other0:Lyric):Lyric {
   }
   next.tlyric=next.translationRaw=next.lines.filter(l=>l.text && l.translation).map(l=>lrcAt(l.timeMs,l.translation!)).join('\n');
   if(!(next.romanRaw || next.romalrc) && shiftRoman)next.romanRaw=next.romalrc=shiftRoman;
-  next=fillTextLayers(next,moved)?.lyric ?? next; // 本平台有一部分罗马音：缺的行逐行补（#197）；和声、对唱归属也在这里补（#199）
+  next=fillTextLayers(next,moved,vocals)?.lyric ?? next;
   if(!gained(next))return base;
   next.provenance=[...(base.provenance || []),{...from,kind:'enrichment',...alignment,gain:gainOf(next)}];
   return next;

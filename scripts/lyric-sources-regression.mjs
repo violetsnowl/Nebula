@@ -57,6 +57,9 @@ function fakeHttp(handler) {
 }
 const queryOf = (u) => [...u.searchParams.entries()][0];
 const ALL_IDS = { ncm: '900', qq: '800', apple: '700', spotify: SPOTIFY_ID, isrc: 'USABC2500001' };
+const namedRow = (id, over = {}) => ({ id, musicNames: ['编的歌'], artistNames: ['编的歌手'], albumNames: ['另一个专辑'], ...over });
+const searchBody = (...items) => JSON.stringify({ status: 200, data: { items } });
+const amllRecordBody = (id, lyrics = ttmlDoc()) => JSON.stringify({ status: 200, data: { id, lyrics } });
 
 await test('AMLL：id 顺序 ncm → qq → apple → spotify → isrc，命中即停，同一首最多 3 次请求', async () => {
   const http = fakeHttp((u) => (queryOf(u)[0] === 'appleMusicId' ? reply(200, amllBody({ apple: ['700'] })) : reply(404)));
@@ -94,6 +97,28 @@ await test('AMLL：命中后核对记录的 id 列表确实包含查询的 id，
   assert.equal(http.calls.length, 1);
   assert.equal(await amll.lookup({ ncm: '900' }), null, '串了的也按没收录缓存');
   assert.equal(http.calls.length, 1);
+});
+
+await test('AMLL 歌名补查：核对歌手与录音版本，只取匹配记录，记录 id 可重取并缓存', async () => {
+  const http = fakeHttp((url) => {
+    if (url.pathname.endsWith('/search')) return reply(200, searchBody(
+      namedRow(1, { artistNames: ['翻唱歌手'] }),
+      namedRow(2, { musicNames: ['编的歌 (Live)'] }),
+      namedRow(3, { albumNames: ['编的专辑'] }),
+      namedRow(4),
+    ));
+    const id = url.searchParams.get('id');
+    return id === '3' ? reply(200, amllRecordBody(3)) : reply(200, amllRecordBody(5));
+  });
+  const amll = new AmllLyrics(http);
+  const results = await amll.search(song());
+  assert.deepEqual(results.map(({ id, needsAlignment }) => [id, needsAlignment]), [['3', false]]);
+  assert.deepEqual(http.calls.map(({ url }) => queryOf(new URL(url))), [['q', '编的歌'], ['id', '3'], ['id', '4']]);
+  assert.ok(http.calls.every(({ opts }) => opts.cookie === ''));
+  assert.ok(await amll.lookupRecord('3'));
+  assert.equal(await amll.lookupRecord('4'), null, '返回的记录 ID 不符，不收录');
+  assert.ok((await amll.search(song()))[0]);
+  assert.equal(http.calls.length, 3, '搜索索引及记录缓存复用');
 });
 
 await test('AMLL：没收录（404）缓存 6 小时、命中缓存 24 小时；命中的记录里别的 id 之后也不用再请求', async () => {
@@ -353,7 +378,7 @@ const amllHit = (xml, over = {}) => ({ lyric: fromTtml(xml, 'amll'), matchedBy: 
 const fakeApple = (impl) => { const calls = []; return { calls, lookup: async (track, origin) => { calls.push({ track, origin }); return impl(track, origin); } }; };
 const appleHit = (xml, over = {}) => ({ lyric: fromTtml(xml, 'applemusic'), catalogId: '111', via: 'id', ...over });
 
-await test('LyricService：主歌词逐字齐全时只查 AMLL 补和声 / 对唱；只为拿网易云 id 搜一次网易云（#206）', async () => {
+await test('LyricService：主歌词逐字齐全时并行查 AMLL、Apple；只为拿网易云 id 搜一次网易云（#206）', async () => {
   const full = fromTtml(ttmlDoc({ trans: true }), 'amll');
   const { map, calls } = adapters({ primary: full });
   const amll = fakeAmll(() => amllHit(ttmlDoc()));
@@ -361,7 +386,7 @@ await test('LyricService：主歌词逐字齐全时只查 AMLL 补和声 / 对�
   const r = await new LyricService(map, undefined, { amll, appleMusic: apple }).fetchLyric(song({ extra: { songId: 1 } }), undefined, song({ platform: 'spotify', sourceId: SPOTIFY_ID }));
   assert.equal(r.lines.length, 4);
   assert.deepEqual(amll.calls, [{ qq: '1', spotify: SPOTIFY_ID }], '只查一次，只用第一轮的 id');
-  assert.equal(apple.calls.length, 0);
+  assert.equal(apple.calls.length, 1);
   assert.equal(calls.search, 1, '没有网易云 id：提前搜一次网易云（这里没搜到同一首）');
   assert.equal(calls.neteaseFetch, 0, '只拿 id，不取网易云歌词');
   assert.equal(r.provenance.length, 1, 'AMLL 没带来新东西：不记 enrichment');
@@ -384,7 +409,7 @@ await test('LyricService：主歌词够好时，AMLL 带和声 / 对唱就补上
   const apple = fakeApple(() => appleHit(ttmlDoc()));
   const r = await new LyricService(map, undefined, { amll, appleMusic: apple }).fetchLyric(song({ extra: { songId: 1 } }));
   assert.equal(amll.calls.length, 1);
-  assert.equal(apple.calls.length, 0);
+  assert.equal(apple.calls.length, 1);
   assert.equal(calls.search, 1);
   assert.deepEqual(r.lines.map((l) => l.agent), ['v1', 'v2', 'v1', 'v2']);
   assert.deepEqual(r.lines.map((l) => l.bg?.text), ['哦0耶', '哦1耶', '哦2耶', undefined]);
@@ -395,7 +420,62 @@ await test('LyricService：主歌词够好时，AMLL 带和声 / 对唱就补上
   assert.equal(r.yrc, full.yrc, '已有的逐字不动');
   assert.deepEqual(r.lines.map((l) => l.translation), ['译文0', '译文1', '译文2', '译文3']);
   assert.deepEqual(r.provenance.map((p) => [p.platform, p.kind]), [['qq', 'primary'], ['amll', 'enrichment']]);
+  assert.deepEqual(r.provenance[1].gain, ['bg', 'duet']);
   assert.equal(r.incomplete, false);
+});
+
+await test('自动补和声、对唱：和声逐行互补，对唱只取覆盖较全的一家，正文和逐字保持原时间', async () => {
+  const full = fromTtml(ttmlDoc(), 'amll');
+  const { map } = adapters({ primary: full });
+  const amll = fakeAmll(() => {
+    const hit = amllHit(duetDoc());
+    hit.lyric.lines = hit.lyric.lines.map((row, i) => ({ ...row, bg: i === 0 ? row.bg : undefined, agent: i < 3 ? row.agent : undefined }));
+    return hit;
+  });
+  const apple = fakeApple(() => {
+    const hit = appleHit(duetDoc());
+    hit.lyric.lines = hit.lyric.lines.map((row, i) => ({
+      ...row, agent: i % 2 ? 'v1' : 'v2',
+      bg: i === 3 ? { text: '苹果和声', words: [{ text: '苹果和声', startMs: row.timeMs + 400, duration: 800 }] } : undefined,
+    }));
+    return hit;
+  });
+  const r = await new LyricService(map, undefined, { amll, appleMusic: apple }).fetchLyric(song({ extra: { songId: 1 } }));
+  assert.deepEqual(r.lines.map(l => [l.text, l.timeMs]), full.lines.map(l => [l.text, l.timeMs]));
+  assert.equal(r.yrc, full.yrc);
+  assert.deepEqual(r.lines.map(l => l.bg?.text), ['哦0耶', undefined, undefined, '苹果和声']);
+  assert.deepEqual(r.lines.map(l => l.agent), ['v2', 'v1', 'v2', 'v1']);
+  assert.deepEqual(r.provenance.map(p => [p.platform, p.gain]), [['qq', undefined], ['amll', ['bg']], ['applemusic', ['bg', 'duet']]]);
+});
+
+await test('自动补查：Apple 与 AMLL 歌名补查卡住时正文先返回，迟到结果在下次从缓存读到', async () => {
+  const full = fromTtml(ttmlDoc(), 'amll');
+  const map = { netease: { fetchLyric: async () => full } };
+  let releaseApple, releaseName;
+  const apple = fakeApple(() => new Promise(resolve => { releaseApple = resolve; }));
+  const name = new Promise(resolve => { releaseName = resolve; });
+  const amll = { ...fakeAmll(() => null), search: async () => name };
+  const cache = new api.LyricCache(path.join(tmp, 'late-vocals'));
+  const track = song({ platform: 'netease', sourceId: '5' });
+  const service = new LyricService(map, cache, { amll, appleMusic: apple });
+  try {
+    const first = await Promise.race([service.fetchLyric(track), sleep(700).then(() => null)]);
+    assert.ok(first, '不等两个新补充请求');
+    assert.equal(first.yrc, full.yrc);
+    assert.equal(first.coverage.agentLines, 0);
+    assert.equal(apple.calls.length, 1);
+    releaseApple(appleHit(ttmlDoc()));
+    releaseName([{ id: '45', needsAlignment: true, lyric: fromTtml(duetDoc(), 'amll') }]);
+    for (let i = 0; i < 50 && !cache.get('netease', '5')?.coverage?.agentLines; i++) await sleep(10);
+    const next = await service.fetchLyric(track);
+    assert.equal(next.yrc, full.yrc);
+    assert.equal(next.coverage.agentLines, 4);
+    assert.equal(next.coverage.bgLines, 3);
+    assert.equal(next.provenance.at(-1).sourceId, 'record:45');
+  } finally {
+    releaseApple?.(null);
+    releaseName([]);
+  }
 });
 
 await test('LyricService：主歌词够好时 AMLL 没命中 / 抛错 / 卡住（1.2 秒预算）：照旧返回主歌词，没带来和声', async () => {
@@ -759,6 +839,29 @@ await test('listLyricVersions：本平台 / AMLL / Apple / 搜索来源各一份
   const bare = await new LyricService(manualSetup().map).listLyricVersions(mtrack());
   assert.deepEqual(bare.versions.map((v) => v.platform), ['qq', 'netease']);
   assert.equal(bare.pick, null);
+});
+
+await test('歌词版本：本平台 ID 未收录时显示歌名补查的 AMLL，拒绝未对齐的版本，可按记录 ID 手动重取', async () => {
+  const http = fakeHttp((url) => {
+    if (url.pathname.endsWith('/search')) return reply(200, searchBody(namedRow(7), namedRow(8)));
+    const id = url.searchParams.get('id');
+    if (id === '7') return reply(200, amllRecordBody(7, duetDoc().replaceAll('编的', '不匹配的')));
+    if (id === '8') return reply(200, amllRecordBody(8, duetDoc()));
+    return reply(404);
+  });
+  const amll = new AmllLyrics(http);
+  const map = { netease: { fetchLyric: async () => baseLyric() } };
+  const track = song({ platform: 'netease', sourceId: '100' });
+  const overrides = newOverrides('named-version');
+  const service = new LyricService(map, undefined, { amll }, overrides);
+  const { versions } = await service.listLyricVersions(track);
+  assert.deepEqual(versions.map(({ platform, sourceId }) => [platform, sourceId]), [['netease', '100'], ['amll', 'record:8']]);
+  assert.equal(versions[1].coverage.agentLines, 4);
+  assert.equal(versions[1].durationDiffSec, null, '同录音时间轴已校验，时长未知就不写成 0 秒');
+  service.chooseLyric(track, { pick: versions[1] });
+  const selected = await new LyricService(map, undefined, { amll }, overrides).fetchLyric(track);
+  assert.equal(selected.provenance[0].kind, 'manual');
+  assert.deepEqual(selected.identity, { platform: 'amll', sourceId: 'record:8' });
 });
 
 await test('listLyricVersions：一个来源抛错 / 卡住不影响其余；没有正文的候选不列；第一轮没命中时按搜到的网易云 id 再查 AMLL（与 fetchLyric 同一段收集）', async () => {
