@@ -14,6 +14,7 @@ import type { WallpaperLibrary } from './services/wallpaperLibrary';
 import { MergedPlaylistStore } from './services/mergedPlaylistStore';
 import { mergeTrackLists, type AccountRightsMap } from './services/playlistMerge';
 import { normalizeCookieHeader, validatePlatformCookie } from './cookieStore';
+import { registerRecommendationIpc, type RecommendationServices } from './services/recommendationIpc';
 
 /** 歌单自己没有封面时用的图：第一首有封面的歌。 */
 export function firstTrackCover(tracks: Array<Pick<Track, 'cover'>>): string {
@@ -47,9 +48,11 @@ export interface IpcDeps {
   onCookieClear?: (platform: Platform, previous?: { token?: string }) => Promise<void> | void;
   wallpaperLibrary?: WallpaperLibrary;
   mergedStore?: MergedPlaylistStore;
+  recommendations?: () => RecommendationServices;
 }
 
 export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
+  if (deps.recommendations) registerRecommendationIpc(ipcMain, deps.recommendations);
   const covers=new CoverService();
   // 没有封面的歌单（酷我「我喜欢听」等系统歌单）用第一首歌的封面补；只缓存取到的结果，进程内有效。
   const firstCovers = new Map<string, string>();

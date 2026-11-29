@@ -1,5 +1,5 @@
 import { kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
-import { mapKugouMobileTrack, mapNeteaseTrack, mapQQTrack } from '../adapters/mappers';
+import { mapKugouRecommendation, mapNeteaseRecommendation, mapQqRecommendation } from './recommendationTracks';
 import type { HttpClient } from '../http';
 import { callNcmModule } from '../ncm/ncmApi';
 import { cleanMetadataText } from '../parsers/metadataText';
@@ -56,7 +56,7 @@ export function createConstellationReader(http: HttpClient): ConstellationReader
   return async (source, cookie, date, calendarDate) => {
     if (source === 'netease-daily') {
       const body = await readNeteaseRecommendation('recommend_songs', cookie);
-      return { kind: 'tracks', tracks: tracks(body?.data?.dailySongs, mapNeteaseTrack) };
+      return { kind: 'tracks', tracks: tracks(body?.data?.dailySongs, mapNeteaseRecommendation) };
     }
     if (source === 'netease-playlists') {
       const body = await readNeteaseRecommendation('recommend_resource', cookie);
@@ -78,13 +78,13 @@ export function createConstellationReader(http: HttpClient): ConstellationReader
         disstid: id, song_begin: 0, song_num: 30, tag: true,
       });
       if (Number(data?.code ?? 0) !== 0) throw new Error('QQ 日推详情暂不可用');
-      return { kind: 'tracks', date: todayId ? calendarDate : date, tracks: tracks(data?.songlist, row => mapQQTrack(row?.track ?? row)) };
+      return { kind: 'tracks', date: todayId ? calendarDate : date, tracks: tracks(data?.songlist, row => mapQqRecommendation(row?.track ?? row)) };
     }
     if (source === 'qq-radar') {
       const unique = new Map<string, Track>();
       for (let page = 1; page <= 4 && unique.size < 30; page++) {
         const data = await qqRecommendationRpc(http, cookie, 'music.recommend.TrackRelationServer', 'GetRadarSong', { Page: page });
-        for (const track of tracks(data?.VecSongs, row => mapQQTrack(row?.Track ?? row))) unique.set(track.id, track);
+        for (const track of tracks(data?.VecSongs, row => mapQqRecommendation(row?.Track ?? row))) unique.set(track.id, track);
         if (!(data?.HasMore === true || data?.HasMore === 1) || !data?.VecSongs?.length) break;
       }
       return { kind: 'tracks', tracks: [...unique.values()].slice(0, 30) };
@@ -100,7 +100,7 @@ export function createConstellationReader(http: HttpClient): ConstellationReader
     if (data.status !== 1 || Number(data.error_code ?? data.errcode ?? 0) !== 0) throw new Error('酷狗日推暂不可用');
     const upstream = kugouRecommendationDate(data.data?.creation_date);
     if (!upstream || (upstream !== date && upstream !== calendarDate)) return emptyTracks();
-    return { kind: 'tracks', date: upstream, tracks: tracks(data.data?.song_list, mapKugouMobileTrack) };
+    return { kind: 'tracks', date: upstream, tracks: tracks(data.data?.song_list, mapKugouRecommendation) };
   };
 }
 
@@ -108,11 +108,11 @@ export function createFlowProviders(http: HttpClient): Record<FlowSource, FlowPr
   return {
     'netease-fm': { pull: async cookie => {
       const body = await readNeteaseRecommendation('personal_fm', cookie);
-      return tracks(body?.data, mapNeteaseTrack);
+      return tracks(body?.data, mapNeteaseRecommendation);
     } },
     'qq-radio': { pull: async cookie => {
       const data = await qqRecommendationRpc(http, cookie, 'music.radioProxy.MbTrackRadioSvr', 'get_radio_track', { id: 99, num: 10 });
-      return tracks(data?.tracks, mapQQTrack);
+      return tracks(data?.tracks, mapQqRecommendation);
     } },
   };
 }

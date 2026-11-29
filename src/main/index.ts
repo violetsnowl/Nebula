@@ -38,6 +38,7 @@ export * from './services/platformRouter';
 export * from './services/recommendationSnapshots';
 export * from './services/recommendationProviders';
 export * from './services/recommendationFlow';
+export * from './services/recommendationTracks';
 export * from './login/index';
 export { registerIpcHandlers, firstTrackCover } from './ipc';
 export type { IpcLike, IpcDeps } from './ipc';

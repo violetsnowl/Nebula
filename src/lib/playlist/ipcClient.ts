@@ -1,4 +1,6 @@
 import type { Track, TrackAltSource } from '../catalog';
+import type { ConstellationSource, ConstellationResult } from '../../main/services/recommendationSnapshots';
+import type { FlowSource, FlowState, FlowFeedback, FlowHistoryEntry, RecommendationFlow } from '../../main/services/recommendationFlow';
 import type { MergeSourceRef, MergedPlaylistStats, MergedPlaylistSummary } from '../playlistTypes';
 
 /** 与 src/main/types.ts 对齐的桌面端数据结构（渲染进程侧只读映射）。 */
@@ -274,6 +276,17 @@ export interface DesktopSheetBounds {
 }
 
 export interface DesktopApi {
+  recommendEnabled?: () => IpcResult<boolean>;
+  recommendSetEnabled?: (enabled: boolean) => IpcResult<boolean>;
+  recommendConstellation?: (source: ConstellationSource) => IpcResult<ConstellationResult>;
+  recommendFlowOpen?: (source: FlowSource) => IpcResult<Awaited<ReturnType<RecommendationFlow['open']>>>;
+  recommendFlowPeek?: (id: string) => IpcResult<FlowState | null>;
+  recommendFlowFill?: (id: string) => IpcResult<FlowState | null>;
+  recommendFlowTake?: (id: string) => IpcResult<Awaited<ReturnType<RecommendationFlow['take']>>>;
+  recommendFlowPlayed?: (id: string, trackId: string) => IpcResult<boolean>;
+  recommendFlowFeedback?: (id: string, trackId: string, action: FlowFeedback) => IpcResult<boolean>;
+  recommendFlowClose?: (id: string) => IpcResult<boolean>;
+  recommendFlowRecent?: () => IpcResult<FlowHistoryEntry[]>;
   importPlaylist: (url: string) => IpcResult<DesktopPlaylistResult>;
   resolveSong: (track: DesktopTrack, quality?: string, options?: { requestId?: string; forceRefresh?: boolean; preferPlatform?: string }) => IpcResult<DesktopResolveResult | null>;
   songSources?: (track: DesktopTrack) => IpcResult<DesktopPlaybackSourceOption[]>;

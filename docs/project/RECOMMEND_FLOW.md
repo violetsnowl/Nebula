@@ -75,3 +75,22 @@
 | F2 星流最小可用 | 首个单平台、按钮＋键盘、候选/历史分离、播放源不变；验证 `next/prev/ended`、失败上限、快切与退回。 | 2–3 天；依赖 B4；与普通队列交接是高风险点。 |
 | F3 空间表现与滚轮 | 在 F2 之上加星流/凝星过渡、减少动态和窄屏；用真实资料副本、无头 Chrome 本机 GPU `--use-angle=d3d11` 每 0.5 秒截帧，逐张检查联络表，不进仓库。 | 2–4 天；动效预算、歌词遮挡、焦点与滚动冲突。 |
 | F4 混流与留下 | 两家续拉通过后再开多平台选择；本地留下/撤销、可清历史。远端明确反馈与歌单导出各开独立提交，专用账号验收。 | 2–4 天（本地）；远端按平台另估，依赖合规、写接口和同一录音映射。 |
+
+## 6. 一期接口（已实现，供前端接入）
+
+入口名确认：有界「今日星团」、无界「星流」。`window.nebulaAPI` 下的方法使用现有 `{ok:true,data}` / `{ok:false,error}` 约定；对应 `nebula:recommend:*` 通道。启动默认关闭，关闭态除开关读取/变更外均返回 `recommendation-disabled`。未来舞台实验室只在用户显式启用时传 `true`；持久化偏好由前端负责。开关本身不读取推荐或预热，只有 `recommendConstellation` / `recommendFlowOpen` 等显式调用按需取数。关闭会丢弃当前会话及尚未返回的推荐答复；关闭不清播放队列/已存本地记录，不发反馈。
+
+| 方法 | 参数与结果 | 前端接法 |
+|---|---|---|
+| `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 舞台实验室开关；当前无 UI。 |
+| `recommendConstellation` | `netease-daily`、`netease-playlists`、`qq-daily`、`qq-radar`、`kugou-daily` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带现成 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(platform,id)`。刷新只更新卡，不替换正在播放的队列。 |
+| `recommendFlowOpen` | `netease-fm` / `qq-radio` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录会复用活动会话，换来源结束旧会话；一期单来源，不混流。 |
+| `recommendFlowPeek` / `recommendFlowFill` | `id` → `FlowState` 或 `null` | `Peek` 读状态不发请求；`Fill` 在 ≤3 首且退避到期时尝试补一批。非强刷；按 `retryAt` 等待，不做逐帧轮询。 |
+| `recommendFlowTake` | `id` → `{track,state}` 或 `null` | 取下一首；缺货时 `track:null`，已关闭时整个结果为 `null`。返回的候选通过现有 `resolveSong` 和播放/歌词链路处理；不为候选预取播放地址。 |
+| `recommendFlowPlayed` / `recommendFlowFeedback` | `id,trackId` / `id,trackId,action` → `boolean` | 只认 `Take` 返回的统一 `track.id`；确认播放开始才 `Played`。`action` 是 `like/dislike/skip`，只本地记录，未实现远端写回。 |
+| `recommendFlowClose` / `recommendFlowRecent` | `id` → `boolean` / 无参 → 当前登录可见的最近历史（新到旧） | 历史映射为 `{source,track,playedAt}`；后退用历史，不再向上游取同一首。 |
+
+- `FlowState` 包含 `id/source/queue/history/status/retryAt?`。状态为 `ready/loading/waiting/empty/unavailable`；有候选时优先返回 `ready`。仅供曲库存补充，不接管现有播放器；以 `queue` 与 `retryAt` 渲染缺货或重试提示。失败或无新歌使用 2 秒起、上限 120 秒的指数退避；没有后台定时器、不回卷已播。`playedAt`、`retryAt` 等时间戳均为 Unix 毫秒。
+- 刷新暂统一使用服务侧时区 `Asia/Shanghai` 06:00：未验证网易云、QQ 日推/雷达及酷狗各自的准确上游切点。QQ/酷狗有可读的上游日期时以其标记快照；酷狗曾在当地约 02:11 返回当天标记，不能把 06:00 当作上游事实。旧快照过期后按需刷新，同日复用，失败时只向相同凭据返回最近快照（`stale:true`，下一次最早约 60 秒后）；退出/切换或已有票据发生变化会失效，宁可少一次离线命中，也不串账号。两类记录只保存在本地应用资料，含身份指纹而非登录票据。每个来源保留最近一份快照；星流持久化上限 200 条已播和 200 条本地反馈。
+- 曲目是现有后端 `Track`：保留平台原 ID、时长（秒）、专辑、封面与已有音质信息；规范 ISRC（如果上游给出）用 `extra.isrc`。空字段不捏造；没有给出 URL 之前 `originalUrl/fallbackUrl` 为空。推荐服务不改 `SongResolver`、旧歌单或歌词服务的行为。
+- 资料副本抽验（取链每平台硬限 3 次）：网易云日推、普通方式打开第一份个性歌单、私人 FM；QQ 日推、雷达、猜你喜欢，各 1 首取链并解码出 2 秒非静音 PCM。酷狗日推 30 首具备基本元数据，限定现有网页取链一路的 3 首均 `NO_SOURCE`，未出声；未验证酷狗其他取链路线和跨平台换源。所有样本的推荐元数据均未见 ISRC。短段解码不等于整曲、物理扬声器或逐首歌词验收。

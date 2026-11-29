@@ -10,6 +10,10 @@ const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
 // 后端统一出口（esbuild 打包产物，见 package.json build:main）
 const {
   registerIpcHandlers,
+  RecommendationSnapshots,
+  RecommendationFlow,
+  createConstellationReader,
+  createFlowProviders,
   CookieStore,
   setCookieDataDir,
   HttpClient,
@@ -805,6 +809,10 @@ app.whenReady().then(async () => {
   cookies.onChange(() => { resolver.invalidate(); fallbackPriority.invalidate(); clearProbeCache(); qqSession(http).clear(); qqRights.clear(); });
 
   registerIpcHandlers(ipcMain, {
+    recommendations: () => ({
+      snapshots: new RecommendationSnapshots(app.getPath('userData'), cookies, createConstellationReader(http)),
+      flow: new RecommendationFlow(app.getPath('userData'), cookies, createFlowProviders(http)),
+    }),
     adapters,
     resolver,
     lyricService,
