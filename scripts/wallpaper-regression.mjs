@@ -105,5 +105,30 @@ lib.index.get('0123456789abcdef').videoCodec = 'mpeg4';
 const set = await lib.setBackground('0123456789abcdef');
 assert.ok(set.unsupported && /MPEG-4/.test(set.reason));
 
+// 5. 预设接到本机原壁纸：类型 / 可放跟原壁纸，标题和预览用预设自己的；原壁纸不在本机保持 preset
+{
+  const { linkPresets } = require('../dist-main/index.cjs');
+  const mk = (id, extra) => ({ id, title: id, projectType: 'video', mediaType: 'video', playable: true, videoCodec: 'h264', previewOnly: false, hasPreview: true, hasClip: false, source: 'workshop', workshopId: '', presetOf: '', ...extra });
+  const rec = (id, extra) => ({ id, projectRoot: `/p/${id}`, media: '', preview: `/p/${id}/preview.jpg`, scenePackage: '', webEntry: '', videoCodec: '', clipVersion: '', dependency: '', presetValues: null, ...extra });
+  const items = [
+    mk('base', { title: '原壁纸', projectType: 'web', mediaType: '', playable: false, videoCodec: '', workshopId: '793602574' }),
+    mk('pre', { title: '预设版', projectType: 'preset', mediaType: '', playable: false, videoCodec: '', previewOnly: true }),
+    mk('orphan', { projectType: 'preset', mediaType: '', playable: false, previewOnly: true }),
+  ];
+  const index = new Map([
+    ['base', rec('base', { webEntry: '/p/base/index.html' })],
+    ['pre', rec('pre', { dependency: '793602574', presetValues: { speed: 2 } })],
+    ['orphan', rec('orphan', { dependency: '111111111' })],
+  ]);
+  linkPresets(items, index);
+  assert.equal(items[1].projectType, 'web');
+  assert.equal(items[1].presetOf, '原壁纸');
+  assert.equal(items[1].title, '预设版');
+  assert.equal(index.get('pre').webEntry, '/p/base/index.html');
+  assert.equal(index.get('pre').baseRoot, '/p/base');
+  assert.equal(index.get('pre').preview, '/p/pre/preview.jpg', '预览用预设自己的');
+  assert.equal(items[2].projectType, 'preset', '原壁纸不在本机保持预设');
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('wallpaper-regression ok');

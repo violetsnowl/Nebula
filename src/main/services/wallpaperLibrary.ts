@@ -10,6 +10,8 @@ const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const VIDEO_EXT = new Set(['.mp4', '.webm', '.m4v', '.mov']);
 const SAFE_EXT = new Set([...IMAGE_EXT, ...VIDEO_EXT]);
 const SCENE_EXT = new Set(['.pkg', '.pak']);
+const SCENE_JSON_EXT = new Set(['.json']);
+const WEB_ENTRY_EXT = new Set(['.html', '.htm']);
 const CACHE_TTL_MS = 30 * 1000;
 /** 网格预览小片（渲染进程录的低分辨率 webm）的体积上限。 */
 const MAX_CLIP_BYTES = 24 * 1024 * 1024;
@@ -60,17 +62,28 @@ export interface WallpaperItem {
   hasClip: boolean;
   source: string;
   workshopId: string;
+  /** 预设接到了本机的原壁纸时，原壁纸的标题；否则 ''。 */
+  presetOf: string;
 }
 
 interface Record_ {
   id: string;
   projectRoot: string;
+  /** 预设接到原壁纸后，画面文件所在的原壁纸目录（媒体 / 场景 / 网页都从这里取）。 */
+  baseRoot?: string;
   media: string;
   preview: string;
+  /** 场景入口：scene.pkg，或未打包场景的入口 json。 */
   scenePackage: string;
+  /** 网页壁纸入口 html。 */
+  webEntry: string;
   videoCodec: VideoCodec;
   /** 预览小片的版本号（随原视频大小 / 修改时间变），原视频换了旧小片自动作废。 */
   clipVersion: string;
+  /** 预设指向的原壁纸创意工坊 id。 */
+  dependency: string;
+  /** 预设里存的参数值（网页壁纸的用户属性）。 */
+  presetValues: Record<string, unknown> | null;
 }
 
 function normalizePath(value: string): string {
@@ -112,10 +125,13 @@ async function isDirectory(target: string): Promise<boolean> {
   return !!(stat && stat.isDirectory());
 }
 
-function knownContainers(root: string): string[] {
+function knownContainers(root: string): Array<{ dir: string; source: 'workshop' | 'local' | 'builtin' }> {
+  const projects = path.join(root, 'steamapps', 'common', 'wallpaper_engine', 'projects');
   return [
-    path.join(root, 'steamapps', 'workshop', 'content', APP_ID),
-    path.join(root, 'steamapps', 'common', 'wallpaper_engine', 'projects', 'myprojects'),
+    { dir: path.join(root, 'steamapps', 'workshop', 'content', APP_ID), source: 'workshop' },
+    { dir: path.join(projects, 'myprojects'), source: 'local' },
+    // Wallpaper Engine 自带的壁纸（场景是未打包的散文件）
+    { dir: path.join(projects, 'defaultprojects'), source: 'builtin' },
   ];
 }
 
@@ -360,19 +376,31 @@ async function indexProject(
   const project = await readProjectManifest(root);
   if (!project) return null;
   let projectType = String(project.type || '').trim().toLowerCase();
-  // 预设：只带一组参数、指向另一个创意工坊条目（dependency），自身没有画面
-  if (!projectType && project.dependency) projectType = 'preset';
-  const directExt = path.extname(String(project.file || '')).toLowerCase();
+  const fileField = String(project.file || '');
+  const directExt = path.extname(fileField).toLowerCase();
+  // 预设：只带一组参数、指向另一个创意工坊条目（dependency），自身没有画面；扫描完再按 dependency 接到原壁纸上
+  const dependency = /^\d{5,32}$/.test(String(project.dependency ?? '')) ? String(project.dependency) : '';
+  if (!projectType && dependency) projectType = 'preset';
+  // 没写 type、入口是 .json 的（WE 自带的 audiophile / techno）按场景处理；入口是 .html 的按网页
+  if (!projectType && directExt === '.json') projectType = 'scene';
+  if (!projectType && (directExt === '.html' || directExt === '.htm')) projectType = 'web';
+  if (!projectType && directExt === '.exe') projectType = 'application';
   const inferredMedia = VIDEO_EXT.has(directExt) ? 'video' : IMAGE_EXT.has(directExt) ? 'image' : '';
   const allowDirect = projectType === 'video' || projectType === 'image' || (!projectType && !!inferredMedia);
-  const media = allowDirect ? await firstProjectFile(root, [String(project.file || '')], SAFE_EXT) : '';
-  const scenePackage = projectType === 'scene' ? await firstProjectFile(root, ['scene.pkg', 'scene.pak', String(project.file || '')], SCENE_EXT) : '';
+  const media = allowDirect ? await firstProjectFile(root, [fileField], SAFE_EXT) : '';
+  // 场景：打包的 scene.pkg，或未打包的散文件（入口 json 直接在目录里）
+  const scenePackage =
+    projectType === 'scene'
+      ? (await firstProjectFile(root, ['scene.pkg', 'scene.pak'], SCENE_EXT)) ||
+        (await firstProjectFile(root, [fileField || 'scene.json'], SCENE_JSON_EXT))
+      : '';
+  const webEntry = projectType === 'web' ? await firstProjectFile(root, [fileField || 'index.html'], WEB_ENTRY_EXT) : '';
   const preview = await firstProjectFile(
     root,
     [project.preview, project.cover, 'preview.jpg', 'preview.jpeg', 'preview.png', 'preview.webp', 'cover.jpg', 'cover.png'],
     IMAGE_EXT,
   );
-  if (!media && !preview && !scenePackage) return null;
+  if (!media && !preview && !scenePackage && !webEntry) return null;
   const mediaExt = path.extname(media).toLowerCase();
   const mediaType: 'video' | 'image' | '' = VIDEO_EXT.has(mediaExt) ? 'video' : IMAGE_EXT.has(mediaExt) ? 'image' : '';
   let videoCodec: VideoCodec = '';
@@ -398,14 +426,58 @@ async function indexProject(
       mediaType,
       playable: !!media && (mediaType !== 'video' || codecSupported(videoCodec)),
       videoCodec,
-      previewOnly: !media && !scenePackage,
+      previewOnly: !media && !scenePackage && !webEntry,
       hasPreview: !!preview,
       hasClip: false,
       source,
       workshopId,
+      presetOf: '',
     },
-    record: { id, projectRoot: root, media, preview, scenePackage, videoCodec, clipVersion },
+    record: {
+      id,
+      projectRoot: root,
+      media,
+      preview,
+      scenePackage,
+      webEntry,
+      videoCodec,
+      clipVersion,
+      dependency,
+      presetValues: dependency && project.preset && typeof project.preset === 'object' ? (project.preset as Record<string, unknown>) : null,
+    },
   };
+}
+
+/**
+ * 预设接到原壁纸上：原壁纸在本机时，预设用原壁纸的画面（视频 / 场景 / 网页），标题和预览图用预设自己的，
+ * 网页壁纸另把预设里的参数值交给壁纸（见 webProperties）。原壁纸不在本机的保持「预设」。
+ */
+export function linkPresets(items: WallpaperItem[], index: Map<string, Record_>): void {
+  const byWorkshop = new Map<string, WallpaperItem>();
+  for (const item of items) if (item.workshopId && item.projectType !== 'preset') byWorkshop.set(item.workshopId, item);
+  for (const item of items) {
+    if (item.projectType !== 'preset') continue;
+    const record = index.get(item.id);
+    const base = record?.dependency ? byWorkshop.get(record.dependency) : undefined;
+    const baseRecord = base ? index.get(base.id) : undefined;
+    if (!record || !base || !baseRecord) continue;
+    record.baseRoot = baseRecord.projectRoot;
+    record.media = baseRecord.media;
+    record.scenePackage = baseRecord.scenePackage;
+    record.webEntry = baseRecord.webEntry;
+    record.videoCodec = baseRecord.videoCodec;
+    record.clipVersion = baseRecord.clipVersion;
+    item.projectType = base.projectType;
+    item.mediaType = base.mediaType;
+    item.videoCodec = base.videoCodec;
+    item.playable = base.playable;
+    item.previewOnly = base.previewOnly;
+    item.presetOf = base.title;
+    if (!item.hasPreview && base.hasPreview) {
+      item.hasPreview = true;
+      record.preview = baseRecord.preview;
+    }
+  }
 }
 
 export type WallpaperSetResult = { url: string; type: 'video' | 'image' } | { unsupported: true; reason: string };
@@ -442,18 +514,22 @@ export class WallpaperLibrary {
     };
     const clips = await this.existingClips();
     for (const root of await discoverSteamRoots()) {
-      for (const container of knownContainers(root)) {
+      for (const { dir: container, source } of knownContainers(root)) {
         if (!(await isDirectory(container)) || seen.has(pathKey(container))) continue;
         seen.add(pathKey(container));
         for (const projectRoot of await directProjectDirs(container)) {
-          const indexed = await indexProject(projectRoot, /workshop[\\/]content/i.test(container) ? 'workshop' : 'local', codecOf);
+          const indexed = await indexProject(projectRoot, source, codecOf);
           if (!indexed || index.has(indexed.item.id)) continue;
           const { item, record } = indexed;
-          item.hasClip = item.playable && item.mediaType === 'video' && clips.has(this.clipName(record));
           items.push(item);
           index.set(item.id, record);
         }
       }
+    }
+    linkPresets(items, index);
+    for (const item of items) {
+      const record = index.get(item.id)!;
+      item.hasClip = item.playable && item.mediaType === 'video' && clips.has(this.clipName(record));
     }
     items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
     this.index = index;
@@ -476,10 +552,14 @@ export class WallpaperLibrary {
     if (!record) return '';
     const target = kind === 'media' ? record.media : record.preview;
     if (!target) return '';
-    const root = normalizePath(record.projectRoot);
     const resolved = normalizePath(target);
-    const rel = path.relative(root, resolved);
-    if (rel.startsWith('..' + path.sep) || rel === '..' || path.isAbsolute(rel)) return '';
+    // 文件必须在本壁纸目录里；预设的画面在原壁纸目录里
+    const inside = [record.projectRoot, record.baseRoot].some((dir) => {
+      if (!dir) return false;
+      const rel = path.relative(normalizePath(dir), resolved);
+      return !!rel && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
+    });
+    if (!inside) return '';
     if (!extAllowed(resolved, SAFE_EXT)) return '';
     try {
       return fs.statSync(resolved).isFile() ? resolved : '';

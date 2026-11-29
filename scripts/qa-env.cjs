@@ -1,9 +1,9 @@
-// 原机器无需设置；换机器可指定依赖目录和浏览器，也支持项目内安装。
+// QA 依赖（playwright-core / pngjs）已是项目开发依赖（#331，2026-11-29），pnpm install 即可；
+// 仍可用 NEBULA_QA_MODULES 指向别处的 node_modules。旧的 Codex 运行时目录已被清掉，不再查找。
 const path = require('node:path');
 const fs = require('node:fs');
-const legacyModules = 'C:/Users/LIU/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules';
 function qaRequire(name) {
-  const roots = [process.env.NEBULA_QA_MODULES, legacyModules].filter(Boolean);
+  const roots = [process.env.NEBULA_QA_MODULES].filter(Boolean);
   for (const root of roots) {
     const target = path.join(root, name);
     if (fs.existsSync(target)) return require(target);

@@ -123,6 +123,8 @@ export interface DesktopWallpaperItem {
   mediaUrl: string;
   /** 已缓存的低分辨率预览小片（网格里播它，不拉 4K 原片）。 */
   clipUrl: string;
+  /** 预设接到了本机的原壁纸时，原壁纸的标题；否则 ''。 */
+  presetOf: string;
 }
 
 export type DesktopWallpaperSetResult =

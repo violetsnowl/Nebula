@@ -25,6 +25,12 @@ const HEVC_OK = (() => {
 const CODEC_UNSUPPORTED = new Set(['mpeg4', 'other']);
 
 function kindLabel(item: DesktopWallpaperItem, playable: boolean): string {
+  const base = baseKindLabel(item, playable);
+  // 预设接到了原壁纸：标「预设」，类型跟原壁纸走
+  return item.presetOf ? `预设 · ${base}` : base;
+}
+
+function baseKindLabel(item: DesktopWallpaperItem, playable: boolean): string {
   if (item.mediaType === 'video') return playable ? '视频壁纸' : '视频壁纸 · 编码不支持';
   if (item.mediaType === 'image') return '静态壁纸';
   switch (item.projectType) {
@@ -35,7 +41,7 @@ function kindLabel(item: DesktopWallpaperItem, playable: boolean): string {
     case 'application':
       return '程序壁纸 · 不支持';
     case 'preset':
-      return '预设 · 需配合原壁纸';
+      return '预设 · 原壁纸不在本机';
     default:
       return '缺少媒体文件';
   }

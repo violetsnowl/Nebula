@@ -314,7 +314,7 @@ flowchart TD
 
 ## Wallpaper Engine 壁纸库（#34，#330 体检修复）
 
-- 扫描：`main/services/wallpaperLibrary.ts` 从注册表 + `libraryfolders.vdf` 找 Steam 库，读创意工坊 `431960` 与 `projects/myprojects` 下的 `project.json`，30 秒快照缓存，并发调用共用一次扫描。类型：video / image 可直接用；scene / web / application 暂不支持；只有 `dependency` 没有 type 的记为 `preset`（预设，自身无画面）。
+- 扫描：`main/services/wallpaperLibrary.ts` 从注册表 + `libraryfolders.vdf` 找 Steam 库，读创意工坊 `431960`、`projects/myprojects` 与 WE 自带的 `projects/defaultprojects` 下的 `project.json`，30 秒快照缓存，并发调用共用一次扫描。类型：video / image 可直接用；scene（`scene.pkg` 或未打包的入口 json）、web（入口 html）、application；没写 type 的按入口扩展名推断。只有 `dependency` 没有 type 的是 `preset`：扫描后 `linkPresets` 按创意工坊 id 接到本机的原壁纸（画面取原壁纸目录 `baseRoot`，标题 / 预览用预设自己的，参数值存 `presetValues`），原壁纸不在本机的保持 preset。
 - 视频编码：扫描时读 MP4 / MOV 的 moov 盒子（只跳读盒子头，不解码），取首个视频轨的样本描述。mpeg4 Part 2、ProRes 等 Chromium 解不了的标为不可放；hevc 由渲染进程按 `MediaSource.isTypeSupported` 判断显卡硬解。结果按「路径 + 大小 + 修改时间」缓存。
 - 协议 `wallpaper://{media|preview|clip}/<id>?token=…`：id 是项目路径的哈希（跨启动稳定），token 每次启动随机。按扩展名回 MIME，支持 Range（含 `bytes=-N`），回 `Access-Control-Allow-Origin: *`（背景媒体以 CORS 加载，取色画布不被污染）。
 - 背景持久化：`lib/backgrounds.ts` 存不带 token 的 `wallpaper://media/<id>`；`useBackground` 启动时先按跟随封面显示，再经 `wallpaperSet(id)` 换到本次的地址（用户这次已手动换过背景则不覆盖）。
