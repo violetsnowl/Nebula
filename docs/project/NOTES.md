@@ -307,6 +307,13 @@
 - 全库统计跑得很快：1442 首歌词约 3.4 分钟（并发 3），没有遇到限流。这类脚本交给便宜的子代理就能完成。
 - 临时目录（`%TEMP%`）里的工作树或 node_modules 可能被系统清理掉一部分（缺 rollup、react 开发版文件）。构建报「找不到模块」时，先删 node_modules 重装。
 
+### Wallpaper Engine 实时场景（2026-11-29，#335–#337）
+
+- **WE 命令行不接受负坐标**：`-playInWindow` 时 `-x / -y` 给负数，窗口会被放到 (0, 0)。要放到屏幕外，只能等窗口出来后自己 `SetWindowPos`。完全移出屏幕可能被 WE 判为不可见而停渲染，所以只留 1 像素（#336）。
+- **Electron 的窗口采集一定带鼠标**：只要鼠标在被采集窗口的范围内，哪怕窗口被别的窗口完全挡住，系统也会把指针画进画面。`getDisplayMedia({ video: { cursor: 'never' } })` 在 Electron 43 里不生效，读回来的设置仍是 `always`，画面与旧式采集完全相同。实测脚本思路：采帧同时读 `screen.getCursorScreenPoint()`，存整帧看对应位置。
+- **WE 的鼠标视差只认真实鼠标**：往场景的输入子窗口（`WPEDesktopDX11Window` / `WPELiveWallpaper`）`PostMessage(WM_MOUSEMOVE)` 没有效果，隔离实验里整体位移为 0。Mineradio 的文档也写明它靠「WE 源窗在下面保持真实鼠标视差」，画面用透明主窗口加 DWM 缩略图层显示。结论：视差与「无双鼠标」在采集方案下只能二选一，用户定不做（#337）。
+- 实测都在隔离配置 `--user-data-dir=<草稿目录>` 下用 `playwright-core` 的 `_electron` 驱动真实桌面版。用户机器上 WE 主进程常驻，测试只开、关带 `NebulaWE-` 前缀的窗口，不动它的主进程和桌面壁纸。
+
 ## 待办 / 后续方向
 
 - [ ] 网易云 eapi 未来若被风控，接入 weapi 自动降级（weapi 通道已实测可用，代码已内置 `buildWeapiRequest`）。
