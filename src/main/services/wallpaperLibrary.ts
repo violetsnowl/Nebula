@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { execFile } from 'node:child_process';
-import { WEB_WALLPAPER_CSP, buildWebShim, injectWebShim, webUserProperties } from './wallpaperWebShim';
+import { WEB_WALLPAPER_CSP, buildMuteShim, buildWebShim, injectWebShimBytes, webUserProperties } from './wallpaperWebShim';
 import { WallpaperScene, type SceneRecipe } from './wallpaperScene';
 
 const APP_ID = '431960';
@@ -888,11 +888,20 @@ export class WallpaperLibrary {
       'Access-Control-Allow-Origin': '*',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (normalizePath(file) === normalizePath(record.webEntry)) {
-      const manifest = await readProjectManifest(site.root);
-      const props = webUserProperties(manifest?.general?.properties, record.presetValues);
-      const html = injectWebShim(await fs.promises.readFile(file, 'utf8'), buildWebShim(props));
-      return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
+    if (ext === '.html' || ext === '.htm') {
+      // 页面编码交给页面自己声明（meta / 嗅探），不强加 UTF-8；替身按原始字节注入
+      headers['Content-Type'] = 'text/html';
+      delete headers['X-Content-Type-Options'];
+      let shim: string;
+      if (normalizePath(file) === normalizePath(record.webEntry)) {
+        const manifest = await readProjectManifest(site.root);
+        shim = buildWebShim(webUserProperties(manifest?.general?.properties, record.presetValues));
+      } else {
+        // 壁纸里的其他页面（内嵌框架）：只注入静音
+        shim = buildMuteShim();
+      }
+      const html = injectWebShimBytes(await fs.promises.readFile(file), shim);
+      return new Response(request.method === 'HEAD' ? null : new Uint8Array(html), { status: 200, headers });
     }
     return rangeResponse(request, file, stat.size, headers);
   }

@@ -170,6 +170,18 @@ assert.ok(set.unsupported && /MPEG-4/.test(set.reason));
   assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/%2e%2e/secret.txt'))).status, 404, '不许出目录');
   assert.equal((await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/..%5csecret.txt'))).status, 404, '反斜杠也不许出目录');
   assert.equal((await web.handleWeb(new Request('wpweb://bbbbbbbbbbbbbbbb/index.html'))).status, 404);
+  // 内嵌自己的页面放行、外站不行；入口不强加 UTF-8
+  assert.match(entry.headers.get('content-security-policy'), /frame-src wpweb: blob: data:/);
+  assert.equal(entry.headers.get('content-type'), 'text/html');
+  // GBK 页面按原始字节注入：原字节不变，替身是纯 ASCII
+  const gbk = Buffer.concat([Buffer.from('<html><head>'), Buffer.from([0xc4, 0xe3, 0xba, 0xc3]), Buffer.from('</head></html>')]);
+  fs.writeFileSync(path.join(site, 'js', 'inner.html'), gbk);
+  const inner = Buffer.from(await (await web.handleWeb(new Request('wpweb://aaaaaaaaaaaaaaaa/js/inner.html'))).arrayBuffer());
+  assert.ok(inner.includes(Buffer.from([0xc4, 0xe3, 0xba, 0xc3])), 'GBK 字节原样保留');
+  assert.ok(inner.toString('latin1').includes('AudioDestinationNode'), '内嵌页面也注入静音');
+  assert.ok(!inner.toString('latin1').includes('wallpaperRegisterAudioListener'), '内嵌页面不注入完整替身');
+  const zh = buildWebShim({ t: { value: '中文' } });
+  assert.ok(/^[\x00-\x7f]*$/.test(zh), '替身全是 ASCII');
 }
 
 // 7. 场景静帧：没有缓存时要求合成；存非 JPEG 拒收；存好后设为背景返回 still 图片；换版本删旧图

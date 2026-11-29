@@ -10,9 +10,11 @@
  * wallpaperPropertyListener.applyUserProperties 交给壁纸；监听器晚设置的，3 秒内补一次。
  */
 export function buildWebShim(userProperties: Record<string, unknown>): string {
-  const props = JSON.stringify(userProperties).replace(/</g, '\\u003c');
+  // 全部转成 ASCII（\uXXXX）：注入到 GBK 等非 UTF-8 页面里也不会乱码
+  const props = JSON.stringify(userProperties).replace(/[<\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `<script>(function(){
 var PROPS=${props};
+${MUTE_SNIPPET}
 var audio=[],media={props:[],thumb:[],playback:[],timeline:[],status:[]};
 window.wallpaperMediaIntegration={PLAYBACK_STOPPED:0,PLAYBACK_PLAYING:1,PLAYBACK_PAUSED:2};
 function post(m){try{m.__nebulaWe=1;parent.postMessage(m,'*');}catch(e){}}
@@ -47,6 +49,21 @@ post({type:'hello'});
 })();</script>`;
 }
 
+/**
+ * 壁纸自带的声音一律静音（软件本身在放歌，「有声」壁纸的背景音乐会混进去）：
+ * <audio>/<video> 开播即静音；WebAudio 不接到扬声器（分析器之类照常工作，可视化不受影响）。
+ */
+const MUTE_SNIPPET = `try{
+document.addEventListener('play',function(e){var t=e.target;if(t&&'muted' in t)t.muted=true;},true);
+var mp=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){this.muted=true;return mp.apply(this,arguments);};
+var nc=AudioNode.prototype.connect;AudioNode.prototype.connect=function(d){if(typeof AudioDestinationNode!=='undefined'&&d instanceof AudioDestinationNode)return d;return nc.apply(this,arguments);};
+}catch(e){}`;
+
+/** 只含静音片段的脚本，注入到壁纸里的其他页面（内嵌框架）。 */
+export function buildMuteShim(): string {
+  return `<script>(function(){${MUTE_SNIPPET}})();</script>`;
+}
+
 /** 入口 html 里插入替身：放在 <head> 开头；没有 <head> 就放在 <html> 后或最前面。 */
 export function injectWebShim(html: string, shim: string): string {
   const head = /<head(\s[^>]*)?>/i.exec(html);
@@ -54,6 +71,17 @@ export function injectWebShim(html: string, shim: string): string {
   const root = /<html(\s[^>]*)?>/i.exec(html);
   if (root) return html.slice(0, root.index + root[0].length) + shim + html.slice(root.index + root[0].length);
   return shim + html;
+}
+
+/**
+ * 按原始字节注入（页面可能是 GBK 等非 UTF-8 编码，不能先按 UTF-8 解码再写回）：
+ * 用 latin1 一字节对一字节地找 <head>/<html> 的位置，把纯 ASCII 的替身插进去。
+ */
+export function injectWebShimBytes(html: Buffer, shim: string): Buffer {
+  const text = html.toString('latin1');
+  const out = injectWebShim(text, '\u0000NEBULA_SHIM\u0000');
+  const at = out.indexOf('\u0000NEBULA_SHIM\u0000');
+  return Buffer.concat([html.subarray(0, at), Buffer.from(shim, 'ascii'), html.subarray(at)]);
 }
 
 /**
@@ -89,7 +117,8 @@ export const WEB_WALLPAPER_CSP = [
   'media-src wpweb: data: blob:',
   'font-src wpweb: data:',
   "worker-src wpweb: blob:",
-  "frame-src 'none'",
+  // 壁纸自己的页面可以再嵌自己的页面（如「阳光与落叶」入口页套一层 3D 场景页），外站不行
+  'frame-src wpweb: blob: data:',
   "object-src 'none'",
   "form-action 'none'",
   "base-uri 'none'",
