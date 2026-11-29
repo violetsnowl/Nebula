@@ -2,6 +2,7 @@ import { kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouSignedQuer
 import { mapKugouRecommendation, mapNeteaseRecommendation, mapQqRecommendation } from './recommendationTracks';
 import type { HttpClient } from '../http';
 import type { AppleMusicClient } from '../adapters/applemusicAdapter';
+import type { BodianAdapter } from '../adapters/bodianAdapter';
 import { callNcmModule } from '../ncm/ncmApi';
 import { cleanMetadataText } from '../parsers/metadataText';
 import type { PlaylistSummary, Track } from '../types';
@@ -109,7 +110,7 @@ export function createConstellationReader(http: HttpClient, apple?: AppleMusicCl
   };
 }
 
-export function createFlowProviders(http: HttpClient): Record<FlowSource, FlowProvider> {
+export function createFlowProviders(http: HttpClient, bodian?: BodianAdapter): Record<FlowSource, FlowProvider> {
   return {
     'netease-fm': { pull: async cookie => {
       const body = await readNeteaseRecommendation('personal_fm', cookie);
@@ -118,6 +119,10 @@ export function createFlowProviders(http: HttpClient): Record<FlowSource, FlowPr
     'qq-radio': { pull: async cookie => {
       const data = await qqRecommendationRpc(http, cookie, 'music.radioProxy.MbTrackRadioSvr', 'get_radio_track', { id: 99, num: 10 });
       return tracks(data?.tracks, mapQqRecommendation);
+    } },
+    'bodian-recommend': { pull: async cookie => {
+      if (!bodian) throw new Error('波点推荐适配器未连接');
+      return bodian.fetchRecommendations(cookie);
     } },
   };
 }

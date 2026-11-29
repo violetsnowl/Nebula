@@ -226,6 +226,39 @@ try {
   assert.deepEqual(await ipc('set-enabled', { enabled: false }), { ok: true, data: false });
   late.resolve(content(93));
   assert.deepEqual(await loading, { ok: false, error: 'recommendation-disabled' });
+  const bodianAccounts = cookieStub();
+  bodianAccounts.change('bodian', 'uid=100001; token=fixture-bodian');
+  let bodianRead = 0;
+  const bodianAdapter = new api.BodianAdapter({}, bodianAccounts, async ({url, method, body}) => {
+    const request = new URL(url);
+    assert.equal(request.pathname, '/api/service/music/recommendList');
+    assert.equal(request.searchParams.get('pn'), '1');
+    assert.equal(method, 'GET');
+    assert.equal(body, undefined);
+    bodianRead++;
+    const ids = [1, 2, 3, 4, 5, 6];
+    return {status: 200, text: JSON.stringify({code: 200, data: {musicList: ids.map(id => ({id, name: '样本歌曲', artist: '样本歌手', duration: 202}))}})};
+  });
+  const bodianFlow = new api.RecommendationFlow(dir('bodian'), bodianAccounts, api.createFlowProviders({}, bodianAdapter));
+  const bodianSession = (await bodianFlow.open('bodian-recommend')).state;
+  assert.equal(bodianSession.queue.length, 6);
+  for (let i = 1; i <= 6; i++) assert.equal((await bodianFlow.take(bodianSession.id)).track.sourceId, String(i));
+  assert.deepEqual((await bodianFlow.fill(bodianSession.id)).endReason, 'duplicate');
+  assert.equal((await bodianFlow.take(bodianSession.id)).state.status, 'ended');
+  assert.equal(bodianRead, 2);
+  for (const reason of ['empty', 'upstream']) {
+    let calls = 0;
+    const terminal = new api.RecommendationFlow(dir(reason), bodianAccounts, { 'bodian-recommend': {pull: async () => {
+      calls++;
+      if (reason === 'upstream') throw new Error('upstream');
+      return [];
+    }} });
+    const opened = (await terminal.open('bodian-recommend')).state;
+    assert.equal(opened.status, 'ended');
+    assert.equal(opened.endReason, reason);
+    assert.equal((await terminal.take(opened.id)).track, null);
+    assert.equal(calls, 1);
+  }
   console.log('recommendation-regression ok');
 } finally {
   const target = fs.realpathSync(root);

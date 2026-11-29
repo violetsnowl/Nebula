@@ -4,7 +4,7 @@ import type { CookieStore } from '../cookieStore';
 import type { Track } from '../types';
 import { readRecommendationFile, recommendationAccountKey, writeRecommendationFile } from './recommendationSnapshots';
 
-export const flowSources = { 'netease-fm': 'netease', 'qq-radio': 'qq' } as const;
+export const flowSources = { 'netease-fm': 'netease', 'qq-radio': 'qq', 'bodian-recommend': 'bodian' } as const;
 export type FlowSource = keyof typeof flowSources;
 export type FlowFeedback = 'like' | 'dislike' | 'skip';
 export type FlowProvider = {
@@ -17,7 +17,8 @@ export type FlowState = {
   source: FlowSource;
   queue: Track[];
   history: FlowHistoryEntry[];
-  status: 'ready' | 'loading' | 'waiting' | 'empty' | 'unavailable';
+  status: 'ready' | 'loading' | 'waiting' | 'empty' | 'unavailable' | 'ended';
+  endReason?: 'empty' | 'duplicate' | 'upstream';
   retryAt?: number;
 };
 type Entry = FlowHistoryEntry & { account: string };
@@ -28,6 +29,7 @@ type Session = {
   queue: Track[]; seen: Set<string>; taken: Map<string, Track>; acknowledged: Set<string>;
   history: FlowHistoryEntry[]; errors: number; retryAt: number;
   result: 'ready' | 'empty' | 'unavailable'; pending?: Promise<void>;
+  endReason?: FlowState['endReason'];
 };
 
 const historyLimit = 200;
@@ -51,7 +53,7 @@ export class RecommendationFlow {
       feedback: (Array.isArray(saved.feedback) ? saved.feedback : []).filter(entry => this.visible(entry.source, entry.account)).slice(-historyLimit),
     };
     cookies.onChange(platform => {
-      if (platform !== 'netease' && platform !== 'qq') return;
+      if (platform !== 'netease' && platform !== 'qq' && platform !== 'bodian') return;
       if (this.current && flowSources[this.current.source] === platform) this.close(this.current.id);
       const history = this.ledger.history.filter(entry => flowSources[entry.source] !== platform);
       const feedback = this.ledger.feedback.filter(entry => flowSources[entry.source] !== platform);
@@ -73,7 +75,8 @@ export class RecommendationFlow {
   private state(session: Session): FlowState {
     const waiting = session.retryAt > this.now();
     return { id: session.id, source: session.source, queue: [...session.queue], history: [...session.history],
-      status: session.queue.length ? 'ready' : session.pending ? 'loading' : waiting ? 'waiting' : session.result,
+      status: session.queue.length ? 'ready' : session.pending ? 'loading' : session.endReason ? 'ended' : waiting ? 'waiting' : session.result,
+      ...(session.endReason ? { endReason: session.endReason } : {}),
       ...(waiting ? { retryAt: session.retryAt } : {}) };
   }
 
@@ -161,7 +164,7 @@ export class RecommendationFlow {
 
   private refill(session: Session): Promise<void> {
     if (session.pending) return session.pending;
-    if (this.current !== session || session.queue.length > prefetchThreshold || session.retryAt > this.now()) return Promise.resolve();
+    if (this.current !== session || session.endReason || session.queue.length > prefetchThreshold || session.retryAt > this.now()) return Promise.resolve();
     const task = Promise.resolve().then(async () => {
       try {
         const predecessor = this.pulls.get(session.source);
@@ -182,9 +185,13 @@ export class RecommendationFlow {
         }
         if (added) {
           session.result = 'ready'; session.errors = 0; session.retryAt = 0;
-        } else this.cooldown(session, 'empty');
+        } else if (session.source === 'bodian-recommend') session.endReason = batch.length ? 'duplicate' : 'empty';
+        else this.cooldown(session, 'empty');
       } catch {
-        if (this.current === session) this.cooldown(session, 'unavailable');
+        if (this.current === session) {
+          if (session.source === 'bodian-recommend') session.endReason = 'upstream';
+          else this.cooldown(session, 'unavailable');
+        }
       } finally { session.pending = undefined; }
     });
     session.pending = task;

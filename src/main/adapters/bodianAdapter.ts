@@ -227,6 +227,15 @@ export class BodianAdapter implements PlatformAdapter {
     this.api = new BodianApi(cookies, transport);
   }
 
+  async fetchRecommendations(cookie: string): Promise<Track[]> {
+    const session = parseBodianSession(cookie);
+    if (!session) throw new Error('波点推荐需要桌面登录');
+    const reply = await this.api.call('/api/service/music/recommendList', {session, params: {pn: 1, rn: 5}});
+    if (reply.httpStatus !== 200 || reply.code !== 200) throw new Error('波点推荐暂不可用');
+    const rows: Array<Record<string, any>> = Array.isArray(reply.data?.musicList) ? reply.data.musicList : [];
+    return rows.map(mapBodianTrack).filter((track): track is Track => !!track);
+  }
+
   async fetchPlaylist(playlistId: string): Promise<Playlist> {
     const target = parseBodianPlaylistId(playlistId);
     if (!target) throw new Error('无效的波点歌单 ID');
