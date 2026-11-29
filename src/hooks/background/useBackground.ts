@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { loadBackground, saveBackground, type BackgroundSetting } from '../../lib/backgrounds';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadBackground, saveBackground, wallpaperIdOf, type BackgroundSetting } from '../../lib/backgrounds';
+import { hasDesktopAPI } from '../../lib/playlist/ipcClient';
 import type { CoverBgMode } from '../../lib/backgrounds';
 import { DEFAULT_AMBIENT, PRESET_AMBIENT, applyAmbient, sampleMedia } from '../../lib/bgSampler';
 import {
@@ -34,7 +35,29 @@ interface UseBackgroundOptions {
  * 只写自己的环境光 CSS 变量，**不直接修改歌词/玻璃**（歌词配色经中间层由消费端推导）。
  */
 export function useBackground({ coverKey }: UseBackgroundOptions) {
-  const [bgSetting, setBgSetting] = useState<BackgroundSetting>(() => loadBackground());
+  // 保存的是壁纸库壁纸时，地址口令已过期：先按跟随封面显示，等下面按 id 换到新地址再切过去
+  const [bgSetting, setBgSetting] = useState<BackgroundSetting>(() => {
+    const saved = loadBackground();
+    return wallpaperIdOf(saved) ? { type: 'cover' } : saved;
+  });
+  /** 用户这次启动后自己换过背景：恢复结果晚到时不再覆盖。 */
+  const userPicked = useRef(false);
+
+  useEffect(() => {
+    const id = wallpaperIdOf(loadBackground());
+    if (!id || !hasDesktopAPI()) return;
+    let cancelled = false;
+    window.nebulaAPI!
+      .wallpaperSet(id)
+      .then((res) => {
+        if (cancelled || userPicked.current || !res.ok || !('url' in res.data)) return;
+        setBgSetting({ type: res.data.type, url: res.data.url });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [bgCoverMode, setBgCoverMode] = useState<CoverBgMode>(() => {
     // v2：全局 UI 重构后默认「环境光」（NEBULA_UI_SYSTEM §4.3）。只剩环境光和雾中封面两种，已删除的旧模式迁移到环境光。
     let m: string | null = null;
@@ -48,6 +71,7 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
   const [atmosphere, setAtmosphere] = useState<VisualAtmosphere>({ palette: null, sample: null });
 
   const handleSelectBg = useCallback((s: BackgroundSetting) => {
+    userPicked.current = true;
     setBgSetting(s);
     saveBackground(s);
   }, []);
@@ -63,11 +87,15 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
 
   const applyWallpaperResult = useCallback((result: DesktopWallpaperSetResult) => {
     if ('url' in result && 'type' in result) {
-      setBgSetting({ type: result.type, url: result.url });
+      userPicked.current = true;
+      const next: BackgroundSetting = { type: result.type, url: result.url };
+      setBgSetting(next);
+      saveBackground(next);
     }
   }, []);
 
   const handleBgFile = useCallback((file: File) => {
+    userPicked.current = true;
     if (file.type.startsWith('video/')) {
       setBgSetting({ type: 'video', url: URL.createObjectURL(file) });
       return;

@@ -3707,6 +3707,19 @@ body {
   display: block;
 }
 
+/* 第一次看到某张视频壁纸时边录低分辨率小片边显示录制画布（lib/wallpaperClip.ts） */
+.wp-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.wp-canvas canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .wp-ph {
   position: absolute;
   inset: 0;

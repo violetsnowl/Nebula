@@ -111,13 +111,18 @@ export interface DesktopWallpaperItem {
   title: string;
   projectType: string;
   mediaType: 'video' | 'image' | '';
+  /** 有可用媒体文件且编码 Chromium 能解；hevc 还要看显卡硬解（见 WallpaperPicker 的 canPlay）。 */
   playable: boolean;
-  enginePlayable: boolean;
+  /** 视频编码（h264 / hevc / vp8 / vp9 / av1 / webm / mpeg4 / other）；非视频或没读出来为 ''。 */
+  videoCodec: string;
   previewOnly: boolean;
   hasPreview: boolean;
+  hasClip: boolean;
   source: string;
   previewUrl: string;
   mediaUrl: string;
+  /** 已缓存的低分辨率预览小片（网格里播它，不拉 4K 原片）。 */
+  clipUrl: string;
 }
 
 export type DesktopWallpaperSetResult =
@@ -296,8 +301,8 @@ export interface DesktopApi {
   openLocalDirectory: () => IpcResult<{ tracks: DesktopTrack[]; canceled?: boolean }>;
   openExternal: (url: string) => IpcResult<boolean>;
   wallpaperList: () => IpcResult<DesktopWallpaperItem[]>;
-  wallpaperInfo: () => IpcResult<{ weInstalled: boolean; weLaunchUrl: string }>;
   wallpaperSet: (id: string) => IpcResult<DesktopWallpaperSetResult>;
+  wallpaperSaveClip: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean; clipUrl: string }>;
   /** 内嵌页面弹窗（登录页 / 验证页）：主进程请求渲染进程画外壳，渲染进程回报正文区位置、用户关闭。 */
   onSheetOpen: (cb: (sheet: DesktopSheetOpen) => void) => () => void;
   onSheetClosed: (cb: (sheet: { id: number }) => void) => () => void;

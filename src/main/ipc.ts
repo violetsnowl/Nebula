@@ -256,18 +256,23 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     const items = await lib.list();
     return items.map((it) => ({
       ...it,
-      previewUrl: it.hasPreview ? `wallpaper://preview/${it.id}?token=${lib.token}` : '',
-      mediaUrl: it.playable ? `wallpaper://media/${it.id}?token=${lib.token}` : '',
+      previewUrl: it.hasPreview ? lib.resolveMediaUrl(it.id, 'preview') : '',
+      mediaUrl: it.playable ? lib.resolveMediaUrl(it.id, 'media') : '',
+      clipUrl: it.hasClip ? lib.resolveMediaUrl(it.id, 'clip') : '',
     }));
   });
-  safe('nebula:wallpaper:info', async () => ({
-    weInstalled: deps.wallpaperLibrary?.wallpapersEngineInstalled() ?? false,
-    weLaunchUrl: deps.wallpaperLibrary?.wallpapersEngineLaunchUrl() ?? '',
-  }));
   safe('nebula:wallpaper:set', async ({ id }: { id: string }) => {
     const lib = deps.wallpaperLibrary;
     if (!lib) throw new Error('wallpaper 库不可用');
     return lib.setBackground(String(id));
+  });
+  // 壁纸库网格的低分辨率预览小片：渲染进程录好后交给主进程存进 userData，下次打开直接播小片
+  safe('nebula:wallpaper:save-clip', async ({ id, data }: { id: string; data: Uint8Array }) => {
+    const lib = deps.wallpaperLibrary;
+    if (!lib) throw new Error('wallpaper 库不可用');
+    if (!(data instanceof Uint8Array)) throw new Error('预览数据无效');
+    const saved = await lib.saveClip(String(id), data);
+    return { saved, clipUrl: saved ? lib.resolveMediaUrl(String(id), 'clip') : '' };
   });
 
   safe('nebula:cookie:set', async ({ platform, cookie, token, nickname }: { platform: Platform; cookie: string; token?: string; nickname?: string }) => {

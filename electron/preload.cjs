@@ -51,8 +51,8 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
   wallpaperList: () => ipcRenderer.invoke('nebula:wallpaper:list'),
-  wallpaperInfo: () => ipcRenderer.invoke('nebula:wallpaper:info'),
   wallpaperSet: (id) => ipcRenderer.invoke('nebula:wallpaper:set', { id }),
+  wallpaperSaveClip: (id, data) => ipcRenderer.invoke('nebula:wallpaper:save-clip', { id, data }),
   onSheetOpen: (callback) => {
     const listener = (_event, data) => callback(data);
     ipcRenderer.on('nebula:sheet:open', listener);

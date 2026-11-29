@@ -625,7 +625,8 @@ app.whenReady().then(async () => {
     amll: new AmllLyrics(http),
     appleMusic: new AppleMusicLyrics(adapters.applemusic.client, cookies),
   }, new LyricOverrides(app.getPath('userData')));
-  const wallpaperLibrary = new WallpaperLibrary();
+  // 壁纸库网格的低分辨率预览小片缓存在 userData/wallpaper-previews（原视频换了按版本号自动作废）
+  const wallpaperLibrary = new WallpaperLibrary(path.join(app.getPath('userData'), 'wallpaper-previews'));
   const mergedStore = new MergedPlaylistStore(app.getPath('userData'));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));
   const login = new NeteaseLogin(http, cookies);

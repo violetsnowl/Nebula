@@ -186,7 +186,7 @@
 
 ### QA 脚本的本机依赖（换机器必改）
 
-- `scripts/qa.cjs` 已改为经 `scripts/qa-env.cjs` 找依赖（后端整修 #B1）：可用环境变量 `NEBULA_QA_MODULES`（playwright-core / pngjs 所在的 node_modules）和 `NEBULA_CHROME`（Chrome 路径）覆盖，默认仍指向本机。`scripts/desktop-play-smoke.mjs` 是否同步未核对。outputs 目录已于 2026-11 改为相对路径 `../nebula-outputs`（与 `vite.config.ts` 的 `outDir` 保持一致，改一处须同步另两处）。
+- `scripts/qa.cjs` 已改为经 `scripts/qa-env.cjs` 找依赖（后端整修 #B1）：可用环境变量 `NEBULA_QA_MODULES`（playwright-core / pngjs 所在的 node_modules）和 `NEBULA_CHROME`（Chrome 路径）覆盖，默认仍指向本机。**2026-11-29 发现默认路径（Codex 运行时的 `dependencies/node/node_modules`）已被清掉**，不设环境变量时 `pnpm qa` 直接报「QA 缺少 playwright-core」。临时做法：在仓库外 `npm install playwright-core pngjs`，把 `NEBULA_QA_MODULES` 指到那个 `node_modules`（#330 就是这么跑的）。长期要么设成用户级环境变量，要么把两者装成项目 devDependencies（需用户定）。`scripts/desktop-play-smoke.mjs` 是否同步未核对。outputs 目录已于 2026-11 改为相对路径 `../nebula-outputs`（与 `vite.config.ts` 的 `outDir` 保持一致，改一处须同步另两处）。
 
 ### 平台登录
 

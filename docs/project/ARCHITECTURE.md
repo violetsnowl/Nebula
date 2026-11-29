@@ -312,6 +312,15 @@ flowchart TD
 - 已知限制：焦点在第三方页面里时 Esc 由那个页面接收（点叉或遮罩可关）；第三方页面的 `window.open` 在同一视图里打开；位置按 CSS px 当 DIP，页面缩放不是 1 时会偏。
 - 加新平台时：需要官方网页登录的用 sheet host，不再新建 `BrowserWindow`；需要 Google 账号的走默认浏览器。
 
+## Wallpaper Engine 壁纸库（#34，#330 体检修复）
+
+- 扫描：`main/services/wallpaperLibrary.ts` 从注册表 + `libraryfolders.vdf` 找 Steam 库，读创意工坊 `431960` 与 `projects/myprojects` 下的 `project.json`，30 秒快照缓存，并发调用共用一次扫描。类型：video / image 可直接用；scene / web / application 暂不支持；只有 `dependency` 没有 type 的记为 `preset`（预设，自身无画面）。
+- 视频编码：扫描时读 MP4 / MOV 的 moov 盒子（只跳读盒子头，不解码），取首个视频轨的样本描述。mpeg4 Part 2、ProRes 等 Chromium 解不了的标为不可放；hevc 由渲染进程按 `MediaSource.isTypeSupported` 判断显卡硬解。结果按「路径 + 大小 + 修改时间」缓存。
+- 协议 `wallpaper://{media|preview|clip}/<id>?token=…`：id 是项目路径的哈希（跨启动稳定），token 每次启动随机。按扩展名回 MIME，支持 Range（含 `bytes=-N`），回 `Access-Control-Allow-Origin: *`（背景媒体以 CORS 加载，取色画布不被污染）。
+- 背景持久化：`lib/backgrounds.ts` 存不带 token 的 `wallpaper://media/<id>`；`useBackground` 启动时先按跟随封面显示，再经 `wallpaperSet(id)` 换到本次的地址（用户这次已手动换过背景则不覆盖）。
+- 网格预览小片（`lib/wallpaperClip.ts`）：视频卡片不播 4K 原片。第一次看到某张时，隐藏 `<video>` 播原片、逐帧画到 640 宽画布、`MediaRecorder` 录成 webm（原片 ≤20 秒整段录，循环不跳；更长录前 12 秒），录制中卡片直接显示画布；录好经 `nebula:wallpaper:save-clip` 存到 `userData/wallpaper-previews/<id>-<版本>.webm`，版本随原片大小 / 修改时间变。同时最多录 2 张，只有视野内的卡片挂视频，滚出即卸载。
+- 回归：`scripts/wallpaper-regression.mjs`（编码探测、可放判断、小片存取、协议）。
+
 ## QQ 登录自动续期（#178，2026-11-18）
 
 - `src/main/services/qqRenew.ts`：

@@ -1,0 +1,109 @@
+/* 壁纸库回归：视频编码探测（moov 在文件末尾、64 位盒子长度、音轨在前）、编码可放判断、预览小片存取与协议 */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { probeVideoCodec, videoFourccFromMoov, codecSupported, WallpaperLibrary } = require('../dist-main/index.cjs');
+
+const box = (type, ...parts) => {
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(body.length + 8, 0);
+  head.write(type, 4, 'latin1');
+  return Buffer.concat([head, body]);
+};
+const full = (type, payload) => box(type, Buffer.alloc(4), payload); // version/flags
+const hdlr = (handler) => full('hdlr', Buffer.concat([Buffer.alloc(4), Buffer.from(handler, 'latin1'), Buffer.alloc(12)]));
+const stsd = (fourcc) => {
+  const entry = box(fourcc, Buffer.alloc(78));
+  const count = Buffer.alloc(4);
+  count.writeUInt32BE(1, 0);
+  return full('stsd', Buffer.concat([count, entry]));
+};
+const trak = (handler, fourcc) => box('trak', box('tkhd', Buffer.alloc(84)), box('mdia', hdlr(handler), box('minf', box('stbl', stsd(fourcc)))));
+const moov = (...traks) => box('moov', box('mvhd', Buffer.alloc(100)), ...traks);
+const mp4 = (moovBox, { moovFirst = false, bigMdat = false } = {}) => {
+  const ftyp = box('ftyp', Buffer.from('isom\0\0\0\0isomavc1', 'latin1'));
+  let mdat;
+  if (bigMdat) {
+    // size = 1 → 64 位长度
+    const head = Buffer.alloc(16);
+    head.writeUInt32BE(1, 0);
+    head.write('mdat', 4, 'latin1');
+    head.writeBigUInt64BE(BigInt(16 + 4096), 8);
+    mdat = Buffer.concat([head, Buffer.alloc(4096)]);
+  } else {
+    mdat = box('mdat', Buffer.alloc(4096));
+  }
+  return moovFirst ? Buffer.concat([ftyp, moovBox, mdat]) : Buffer.concat([ftyp, mdat, moovBox]);
+};
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nebula-wp-'));
+const write = (name, buf) => {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, buf);
+  return file;
+};
+
+// 1. fourcc 映射与轨道选择：音轨在前也要拿到视频轨
+assert.equal(videoFourccFromMoov(moov(trak('soun', 'mp4a'), trak('vide', 'avc1')).subarray(8)), 'avc1');
+assert.equal(await probeVideoCodec(write('a.mp4', mp4(moov(trak('vide', 'avc1'))))), 'h264');
+assert.equal(await probeVideoCodec(write('b.mp4', mp4(moov(trak('soun', 'mp4a'), trak('vide', 'hvc1')), { bigMdat: true }))), 'hevc');
+assert.equal(await probeVideoCodec(write('c.mp4', mp4(moov(trak('vide', 'mp4v')), { moovFirst: true }))), 'mpeg4');
+assert.equal(await probeVideoCodec(write('d.mov', mp4(moov(trak('vide', 'apcn'))))), 'other');
+assert.equal(await probeVideoCodec(write('e.mp4', mp4(moov(trak('vide', 'vp09'))))), 'vp9');
+assert.equal(await probeVideoCodec(write('f.webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))), 'webm');
+// 读不出来（截断 / 没有 moov）按 '' 处理，交给播放时兜底
+assert.equal(await probeVideoCodec(write('g.mp4', Buffer.from('not a video'))), '');
+assert.equal(await probeVideoCodec(path.join(dir, 'missing.mp4')), '');
+
+// 2. 可放判断：mpeg4 Part 2 / 其他编码拦下；hevc 交给渲染进程按硬解判断
+assert.equal(codecSupported('h264'), true);
+assert.equal(codecSupported('hevc'), true);
+assert.equal(codecSupported(''), true);
+assert.equal(codecSupported('mpeg4'), false);
+assert.equal(codecSupported('other'), false);
+
+// 3. 预览小片：没有索引记录的 id 拒存；协议口令不对 404
+const lib = new WallpaperLibrary(path.join(dir, 'clips'));
+const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200)]);
+// 注入一条假索引（不走 Steam 扫描）
+lib.index.set('0123456789abcdef', {
+  id: '0123456789abcdef',
+  projectRoot: dir,
+  media: path.join(dir, 'a.mp4'),
+  preview: '',
+  scenePackage: '',
+  videoCodec: 'h264',
+  clipVersion: 'v1',
+});
+lib.snapshot = { at: Date.now(), items: [] };
+assert.equal(await lib.saveClip('0123456789abcdef', new Uint8Array(Buffer.from('not webm, not webm, not webm, not webm, not webm, not webm, not webm'))), false, '非 webm 拒存');
+assert.equal(await lib.saveClip('0123456789abcdef', new Uint8Array(webm)), true);
+assert.ok(fs.existsSync(path.join(dir, 'clips', '0123456789abcdef-v1.webm')));
+// 原视频换了（版本号变）：再存时删掉旧版本
+lib.index.get('0123456789abcdef').clipVersion = 'v2';
+assert.equal(await lib.saveClip('0123456789abcdef', new Uint8Array(webm)), true);
+assert.deepEqual(fs.readdirSync(path.join(dir, 'clips')), ['0123456789abcdef-v2.webm']);
+
+const clipRes = await lib.handle(new Request(lib.resolveMediaUrl('0123456789abcdef', 'clip')));
+assert.equal(clipRes.status, 200);
+assert.equal(clipRes.headers.get('content-type'), 'video/webm');
+assert.equal(clipRes.headers.get('access-control-allow-origin'), '*', '取色要 CORS');
+assert.equal((await clipRes.arrayBuffer()).byteLength, webm.length);
+const tail = await lib.handle(new Request(lib.resolveMediaUrl('0123456789abcdef', 'media'), { headers: { range: 'bytes=-10' } }));
+assert.equal(tail.status, 206);
+assert.equal((await tail.arrayBuffer()).byteLength, 10, 'bytes=-N 取末尾');
+const bad = await lib.handle(new Request('wallpaper://clip/0123456789abcdef?token=wrong'));
+assert.equal(bad.status, 404);
+
+// 4. 不支持的编码：设为背景时说明原因
+lib.index.get('0123456789abcdef').videoCodec = 'mpeg4';
+const set = await lib.setBackground('0123456789abcdef');
+assert.ok(set.unsupported && /MPEG-4/.test(set.reason));
+
+fs.rmSync(dir, { recursive: true, force: true });
+console.log('wallpaper-regression ok');

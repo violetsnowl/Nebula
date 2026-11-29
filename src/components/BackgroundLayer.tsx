@@ -33,10 +33,12 @@ export function BackgroundLayer({
     );
   }
   if (setting.type === 'cover') return null; // 封面背景由 App 换算为 image/preset 后传入
+  // 壁纸库媒体来自 wallpaper:// 协议（与页面不同源）：要以 CORS 方式加载，取色画布才不会被污染
+  const cors = setting.type !== 'preset' && setting.url.startsWith('wallpaper:') ? 'anonymous' : undefined;
   if (setting.type === 'image') {
     return (
       <div className="bg-layer">
-        <img className="bg-media" src={setting.url} alt="自定义背景" draggable={false} />
+        <img className="bg-media" src={setting.url} crossOrigin={cors} alt="自定义背景" draggable={false} />
         <div className="bg-overlay-dark" />
         <div className="bg-vignette" />
       </div>
@@ -46,7 +48,7 @@ export function BackgroundLayer({
   if (setting.type === 'video') {
     return (
       <div className="bg-layer">
-        <video className="bg-media" src={setting.url} autoPlay muted loop playsInline />
+        <video className="bg-media" src={setting.url} crossOrigin={cors} autoPlay muted loop playsInline />
         <div className="bg-overlay-dark" />
         <div className="bg-vignette" />
       </div>

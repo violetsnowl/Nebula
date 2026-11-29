@@ -26,6 +26,18 @@ export type CoverBgMode = 'nebula' | 'blend';
 
 const STORAGE_KEY = 'music-nebula.bg';
 
+/** 壁纸库媒体的地址前缀（wallpaper://media/<id>?token=…，口令每次启动都换）。 */
+const WALLPAPER_MEDIA = 'wallpaper://media/';
+
+/** 背景是不是壁纸库里的壁纸：是则返回壁纸 id。 */
+export function wallpaperIdOf(setting: BackgroundSetting): string {
+  if (setting.type !== 'image' && setting.type !== 'video') return '';
+  if (!setting.url.startsWith(WALLPAPER_MEDIA)) return '';
+  const id = setting.url.slice(WALLPAPER_MEDIA.length).split(/[?#/]/)[0] ?? '';
+  return /^[a-f0-9]{16}$/i.test(id) ? id.toLowerCase() : '';
+}
+
+/** 读出保存的背景。壁纸库壁纸存的是不带口令的地址，要由 useBackground 按 id 向主进程重新换地址后再用。 */
 export function loadBackground(): BackgroundSetting {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -34,7 +46,7 @@ export function loadBackground(): BackgroundSetting {
       if (
         (s.type === 'image' || s.type === 'video') &&
         typeof s.url === 'string' &&
-        s.url.startsWith('data:')
+        (s.url.startsWith('data:') || wallpaperIdOf(s))
       ) {
         return s;
       }
@@ -49,6 +61,12 @@ export function loadBackground(): BackgroundSetting {
 
 export function saveBackground(setting: BackgroundSetting): void {
   try {
+    // 壁纸库壁纸：只存 id（去掉本次启动的口令），下次启动重新换地址
+    const wallpaperId = wallpaperIdOf(setting);
+    if (wallpaperId && (setting.type === 'image' || setting.type === 'video')) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: setting.type, url: `${WALLPAPER_MEDIA}${wallpaperId}` }));
+      return;
+    }
     // 大图 / 视频使用 objectURL，仅当前会话有效，不持久化
     if (setting.type === 'image' && !setting.url.startsWith('data:')) return;
     if (setting.type === 'video') return;
