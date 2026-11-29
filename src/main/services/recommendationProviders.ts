@@ -6,6 +6,7 @@ import { cleanMetadataText } from '../parsers/metadataText';
 import type { PlaylistSummary, Track } from '../types';
 import { qqComm, qqCredential } from './qqSession';
 import { recommendationCalendarDate, type ConstellationReader } from './recommendationSnapshots';
+import type { FlowProvider, FlowSource } from './recommendationFlow';
 
 const qqUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
 const rows = (value: unknown): Record<string, any>[] => Array.isArray(value) ? value : [];
@@ -100,5 +101,18 @@ export function createConstellationReader(http: HttpClient): ConstellationReader
     const upstream = kugouRecommendationDate(data.data?.creation_date);
     if (!upstream || (upstream !== date && upstream !== calendarDate)) return emptyTracks();
     return { kind: 'tracks', date: upstream, tracks: tracks(data.data?.song_list, mapKugouMobileTrack) };
+  };
+}
+
+export function createFlowProviders(http: HttpClient): Record<FlowSource, FlowProvider> {
+  return {
+    'netease-fm': { pull: async cookie => {
+      const body = await readNeteaseRecommendation('personal_fm', cookie);
+      return tracks(body?.data, mapNeteaseTrack);
+    } },
+    'qq-radio': { pull: async cookie => {
+      const data = await qqRecommendationRpc(http, cookie, 'music.radioProxy.MbTrackRadioSvr', 'get_radio_track', { id: 99, num: 10 });
+      return tracks(data?.tracks, mapQQTrack);
+    } },
   };
 }
