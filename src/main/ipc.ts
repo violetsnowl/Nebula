@@ -274,6 +274,18 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     const saved = await lib.saveClip(String(id), data);
     return { saved, clipUrl: saved ? lib.resolveMediaUrl(String(id), 'clip') : '' };
   });
+  // 场景壁纸静帧：主进程给合成配方与贴图地址，渲染进程在画布上叠图层，合成好的 JPEG 交回存进 userData
+  safe('nebula:wallpaper:scene-recipe', async ({ id }: { id: string }) => {
+    const lib = deps.wallpaperLibrary;
+    if (!lib) throw new Error('wallpaper 库不可用');
+    return lib.sceneRecipe(String(id));
+  });
+  safe('nebula:wallpaper:save-still', async ({ id, data }: { id: string; data: Uint8Array }) => {
+    const lib = deps.wallpaperLibrary;
+    if (!lib) throw new Error('wallpaper 库不可用');
+    if (!(data instanceof Uint8Array)) throw new Error('静帧数据无效');
+    return { saved: await lib.saveStill(String(id), data) };
+  });
 
   safe('nebula:cookie:set', async ({ platform, cookie, token, nickname }: { platform: Platform; cookie: string; token?: string; nickname?: string }) => {
     console.log("[ipc.ts] 接口状态变化");

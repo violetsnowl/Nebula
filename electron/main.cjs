@@ -644,7 +644,11 @@ app.whenReady().then(async () => {
     appleMusic: new AppleMusicLyrics(adapters.applemusic.client, cookies),
   }, new LyricOverrides(app.getPath('userData')));
   // 壁纸库网格的低分辨率预览小片缓存在 userData/wallpaper-previews（原视频换了按版本号自动作废）
-  const wallpaperLibrary = new WallpaperLibrary(path.join(app.getPath('userData'), 'wallpaper-previews'));
+  // 场景壁纸的高清静帧缓存在 userData/wallpaper-stills
+  const wallpaperLibrary = new WallpaperLibrary(
+    path.join(app.getPath('userData'), 'wallpaper-previews'),
+    path.join(app.getPath('userData'), 'wallpaper-stills'),
+  );
   const mergedStore = new MergedPlaylistStore(app.getPath('userData'));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));
   protocol.handle('wpweb', (request) => wallpaperLibrary.handleWeb(request));

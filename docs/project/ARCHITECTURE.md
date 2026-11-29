@@ -320,7 +320,8 @@ flowchart TD
 - 背景持久化：`lib/backgrounds.ts` 存不带 token 的 `wallpaper://media/<id>`；`useBackground` 启动时先按跟随封面显示，再经 `wallpaperSet(id)` 换到本次的地址（用户这次已手动换过背景则不覆盖）。
 - 网格预览小片（`lib/wallpaperClip.ts`）：视频卡片不播 4K 原片。第一次看到某张时，隐藏 `<video>` 播原片、逐帧画到 640 宽画布、`MediaRecorder` 录成 webm（原片 ≤20 秒整段录，循环不跳；更长录前 12 秒），录制中卡片直接显示画布；录好经 `nebula:wallpaper:save-clip` 存到 `userData/wallpaper-previews/<id>-<版本>.webm`，版本随原片大小 / 修改时间变。同时最多录 2 张，只有视野内的卡片挂视频，滚出即卸载。
 - 网页壁纸（#332）：`wpweb://<id>/<路径>`（`handleWeb`，`electron/main.cjs` 注册为标准安全来源）把壁纸目录当独立来源的站点；入口 html 注入 `wallpaperWebShim.ts` 的 WE 接口替身，回 CSP 只许 `wpweb: data: blob:`（默认断网）。渲染端 `components/WebWallpaper.tsx` 用沙箱 iframe（`allow-scripts allow-same-origin`），经 postMessage（`__nebulaWe: 1`）推频谱与正在播放；频谱来自 `lib/wallpaperAudio.ts`：主进程 `nebula:wallpaper:loopback-source` 给屏幕来源 id → `getUserMedia` 旧式 `chromeMediaSource: 'desktop'` 取 Windows 环回音频（视频轨立刻停）→ 左右各 64 段对数分频。主进程另有：`will-frame-navigate` 拦 iframe 跳外站、`wpweb:` 来源的权限一律拒。背景类型 `{ type: 'web', url, preview }`，取色用 preview（`BackgroundLayer` 放一张隐藏的 `.bg-media` 预览图）。
-- 回归：`scripts/wallpaper-regression.mjs`（编码探测、可放判断、小片存取、协议、预设、网页壁纸）。
+- 场景静帧（#333）：`main/services/wallpaperScene.ts`（`WallpaperScene.open(root)` → `recipe()` 图层配方 + `texture(n)` 解码贴图）；`WallpaperLibrary.sceneRecipe` / `wallpaper://scenetex/<id>?n=` 给渲染端，`lib/sceneStill.ts` 叠图层出 JPEG，`saveStill` 存 `userData/wallpaper-stills/<id>-<版本>.jpg`，之后 `setBackground` 返回 `wallpaper://still/<id>` 图片（无缓存时返回 `{ needsStill: true }`）。
+- 回归：`scripts/wallpaper-regression.mjs`（编码探测、可放判断、小片存取、协议、预设、网页壁纸、静帧缓存）、`scripts/scene-still-regression.mjs`（场景包 / 贴图解码）。
 
 ## QQ 登录自动续期（#178，2026-11-18）
 

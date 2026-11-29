@@ -28,16 +28,18 @@ export type CoverBgMode = 'nebula' | 'blend';
 
 const STORAGE_KEY = 'music-nebula.bg';
 
-/** 壁纸库媒体的地址前缀（wallpaper://media/<id>?token=…，口令每次启动都换）。 */
+/** 壁纸库媒体的地址前缀（wallpaper://media/<id>?token=…，口令每次启动都换）；场景静帧是 wallpaper://still/<id>。 */
 const WALLPAPER_MEDIA = 'wallpaper://media/';
+const WALLPAPER_FILE = /^wallpaper:\/\/(media|still)\//;
 /** 网页壁纸的地址前缀（wpweb://<id>/<入口>）。 */
 const WALLPAPER_WEB = 'wpweb://';
 
 /** 背景是不是壁纸库里的壁纸：是则返回壁纸 id。 */
 export function wallpaperIdOf(setting: BackgroundSetting): string {
   let rest = '';
-  if ((setting.type === 'image' || setting.type === 'video') && setting.url.startsWith(WALLPAPER_MEDIA)) {
-    rest = setting.url.slice(WALLPAPER_MEDIA.length);
+  const file = (setting.type === 'image' || setting.type === 'video') && WALLPAPER_FILE.exec(setting.url);
+  if (file) {
+    rest = setting.url.slice(file[0].length);
   } else if (setting.type === 'web' && setting.url.startsWith(WALLPAPER_WEB)) {
     rest = setting.url.slice(WALLPAPER_WEB.length);
   } else {
@@ -75,7 +77,8 @@ export function saveBackground(setting: BackgroundSetting): void {
     // 壁纸库壁纸：只存 id（去掉本次启动的口令），下次启动重新换地址
     const wallpaperId = wallpaperIdOf(setting);
     if (wallpaperId && (setting.type === 'image' || setting.type === 'video')) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: setting.type, url: `${WALLPAPER_MEDIA}${wallpaperId}` }));
+      const prefix = WALLPAPER_FILE.exec(setting.url)?.[0] ?? WALLPAPER_MEDIA;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ type: setting.type, url: `${prefix}${wallpaperId}` }));
       return;
     }
     if (wallpaperId && setting.type === 'web') {

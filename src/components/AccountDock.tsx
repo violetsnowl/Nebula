@@ -1689,7 +1689,7 @@ function StageScene({ kind }: { kind: StageMode }) {
 /** Wallpaper Engine 方案卡：选了壁纸显示那张的预览图（壁纸库的 preview，取不到退回媒体本身），没选显示官方标志图。 */
 function WallpaperArt({ url, isImage }: { url: string | null; isImage: boolean }) {
   // 媒体地址换成预览图地址；已经是预览图（网页壁纸）就原样用
-  const preview = url ? url.replace('wallpaper://media/', 'wallpaper://preview/') : '';
+  const preview = url ? url.replace(/^wallpaper:\/\/(media|still)\//, 'wallpaper://preview/') : '';
   const [src, setSrc] = useState(preview);
   useEffect(() => setSrc(preview), [preview]);
   if (!url || !src) return <span className="we-og" style={{ backgroundImage: `url(${JSON.stringify(weLogo)})` }} />;

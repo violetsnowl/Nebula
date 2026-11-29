@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { execFile } from 'node:child_process';
 import { WEB_WALLPAPER_CSP, buildWebShim, injectWebShim, webUserProperties } from './wallpaperWebShim';
+import { WallpaperScene, type SceneRecipe } from './wallpaperScene';
 
 const APP_ID = '431960';
 const MAX_PROJECT_JSON = 1024 * 1024;
@@ -85,6 +86,8 @@ interface Record_ {
   dependency: string;
   /** 预设里存的参数值（网页壁纸的用户属性）。 */
   presetValues: Record<string, unknown> | null;
+  /** 场景静帧的版本号（随场景包大小 / 修改时间变）。 */
+  stillVersion?: string;
 }
 
 function normalizePath(value: string): string {
@@ -413,6 +416,11 @@ async function indexProject(
       clipVersion = crypto.createHash('sha1').update(`${stat.size}:${Math.round(stat.mtimeMs)}`).digest('hex').slice(0, 8);
     }
   }
+  let stillVersion = '';
+  if (scenePackage) {
+    const stat = await statSafe(scenePackage);
+    if (stat) stillVersion = crypto.createHash('sha1').update(`${stat.size}:${Math.round(stat.mtimeMs)}`).digest('hex').slice(0, 8);
+  }
   const id = opaqueId(root);
   const workshopId =
     /^\d{5,32}$/.test(String(project.workshopid ?? project.workshopId ?? project.publishedfileid ?? '')) ||
@@ -425,8 +433,8 @@ async function indexProject(
       title: sanitizeText(project.title, path.basename(root)),
       projectType: projectType || mediaType || 'unknown',
       mediaType,
-      // 能设为背景：媒体文件编码可解，或是有入口的网页壁纸
-      playable: (!!media && (mediaType !== 'video' || codecSupported(videoCodec))) || !!webEntry,
+      // 能设为背景：媒体文件编码可解，或是有入口的网页壁纸，或是能做静帧的场景
+      playable: (!!media && (mediaType !== 'video' || codecSupported(videoCodec))) || !!webEntry || !!scenePackage,
       videoCodec,
       previewOnly: !media && !scenePackage && !webEntry,
       hasPreview: !!preview,
@@ -446,6 +454,7 @@ async function indexProject(
       clipVersion,
       dependency,
       presetValues: dependency && project.preset && typeof project.preset === 'object' ? (project.preset as Record<string, unknown>) : null,
+      stillVersion,
     },
   };
 }
@@ -469,6 +478,7 @@ export function linkPresets(items: WallpaperItem[], index: Map<string, Record_>)
     record.webEntry = baseRecord.webEntry;
     record.videoCodec = baseRecord.videoCodec;
     record.clipVersion = baseRecord.clipVersion;
+    record.stillVersion = baseRecord.stillVersion;
     item.projectType = base.projectType;
     item.mediaType = base.mediaType;
     item.videoCodec = base.videoCodec;
@@ -486,6 +496,8 @@ export type WallpaperSetResult =
   | { url: string; type: 'video' | 'image' }
   /** 网页壁纸：url 是 wpweb://<id>/<入口>，preview 是取色用的预览图。 */
   | { url: string; type: 'web'; preview: string }
+  /** 场景壁纸还没有静帧：渲染进程按 sceneRecipe 合成、saveStill 存下后再设一次（之后返回 image）。 */
+  | { needsStill: true }
   | { unsupported: true; reason: string };
 
 /** 网页壁纸能用到的文件类型（其余一律 404）。 */
@@ -560,7 +572,17 @@ export class WallpaperLibrary {
   readonly token = crypto.randomBytes(16).toString('hex');
 
   /** @param clipDir 网格预览小片的缓存目录（userData/wallpaper-previews）；不传则不缓存小片。 */
-  constructor(private readonly clipDir = '') {}
+  /**
+   * @param clipDir 网格预览小片的缓存目录（userData/wallpaper-previews）；不传则不缓存小片。
+   * @param stillDir 场景静帧的缓存目录（userData/wallpaper-stills）；不传则场景壁纸不可用。
+   */
+  constructor(
+    private readonly clipDir = '',
+    private readonly stillDir = '',
+  ) {}
+
+  /** 正在合成静帧的场景（贴图请求连着来，开一次包复用；换场景或 60 秒不用就关）。 */
+  private openScene: { id: string; scene: WallpaperScene; timer: ReturnType<typeof setTimeout> } | null = null;
 
   async list(): Promise<WallpaperItem[]> {
     if (this.snapshot && Date.now() - this.snapshot.at < CACHE_TTL_MS) return this.snapshot.items;
@@ -656,12 +678,78 @@ export class WallpaperLibrary {
         preview: record.preview ? this.resolveMediaUrl(record.id, 'preview') : '',
       };
     }
-    if (record.scenePackage) return { unsupported: true, reason: '场景壁纸暂不支持' };
+    if (record.scenePackage) {
+      if (!this.stillDir || !record.stillVersion) return { unsupported: true, reason: '场景壁纸暂不支持' };
+      const still = this.stillPath(record.id);
+      if (still && (await statSafe(still))?.isFile()) return { url: this.resolveMediaUrl(record.id, 'still'), type: 'image' };
+      return { needsStill: true };
+    }
     return { unsupported: true, reason: '这类壁纸暂不支持' };
   }
 
-  resolveMediaUrl(id: string, kind: 'media' | 'preview' | 'clip'): string {
+  resolveMediaUrl(id: string, kind: 'media' | 'preview' | 'clip' | 'still'): string {
     return this.record(id) ? `wallpaper://${kind}/${id}?token=${this.token}` : '';
+  }
+
+  /* ---------- 场景静帧 ---------- */
+
+  private stillPath(id: string): string {
+    const record = this.record(id);
+    if (!this.stillDir || !record?.stillVersion) return '';
+    return path.join(this.stillDir, `${record.id}-${record.stillVersion}.jpg`);
+  }
+
+  private async scene(id: string): Promise<WallpaperScene | null> {
+    if (this.openScene?.id === id) {
+      clearTimeout(this.openScene.timer);
+      this.openScene.timer = setTimeout(() => void this.closeScene(), 60_000);
+      return this.openScene.scene;
+    }
+    await this.closeScene();
+    const record = await this.ensureRecord(id);
+    if (!record?.scenePackage) return null;
+    const scene = await WallpaperScene.open(record.baseRoot || record.projectRoot);
+    if (!scene) return null;
+    this.openScene = { id: record.id, scene, timer: setTimeout(() => void this.closeScene(), 60_000) };
+    return scene;
+  }
+
+  private async closeScene(): Promise<void> {
+    const open = this.openScene;
+    this.openScene = null;
+    if (!open) return;
+    clearTimeout(open.timer);
+    await open.scene.close().catch(() => {});
+  }
+
+  /** 场景的合成配方 + 每张贴图的地址（视频贴图没有地址，合成时跳过）。 */
+  async sceneRecipe(id: string): Promise<{ recipe: SceneRecipe; textureUrls: string[] } | null> {
+    const scene = await this.scene(String(id).toLowerCase());
+    const recipe = scene ? await scene.recipe() : null;
+    if (!recipe) return null;
+    const textureUrls = recipe.textures.map((t, n) =>
+      t.video ? '' : `wallpaper://scenetex/${String(id).toLowerCase()}?token=${this.token}&n=${n}`,
+    );
+    return { recipe, textureUrls };
+  }
+
+  /** 保存渲染进程合成好的静帧（JPEG）；同一壁纸的旧版本一并删掉。 */
+  async saveStill(id: string, data: Uint8Array): Promise<boolean> {
+    const record = await this.ensureRecord(id);
+    const target = record ? this.stillPath(record.id) : '';
+    if (!record || !target) return false;
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    // JPEG 文件头 FF D8 FF；上限 40MB（8K 静帧也就十几 MB）
+    if (bytes.length < 64 || bytes.length > 40 * 1024 * 1024 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return false;
+    await fs.promises.mkdir(this.stillDir, { recursive: true });
+    const tmp = `${target}.${process.pid}.tmp`;
+    await fs.promises.writeFile(tmp, bytes);
+    await fs.promises.rename(tmp, target);
+    const name = path.basename(target);
+    for (const other of await fs.promises.readdir(this.stillDir).catch(() => [] as string[])) {
+      if (other !== name && other.startsWith(`${record.id}-`)) await fs.promises.rm(path.join(this.stillDir, other), { force: true });
+    }
+    return true;
   }
 
   /* ---------- 网格预览小片 ---------- */
@@ -717,10 +805,22 @@ export class WallpaperLibrary {
       return new Response('Not found', { status: 404 });
     }
     if (url.searchParams.get('token') !== this.token) return new Response('Not found', { status: 404 });
-    const kind = url.hostname === 'media' || url.hostname === 'preview' || url.hostname === 'clip' ? url.hostname : '';
+    const kind = ['media', 'preview', 'clip', 'still', 'scenetex'].includes(url.hostname) ? url.hostname : '';
     const id = decodeURIComponent(url.pathname.replace(/^\/+/, '')).toLowerCase();
     if (!kind || !/^[a-f0-9]{16}$/.test(id)) return new Response('Not found', { status: 404 });
-    const file = kind === 'clip' ? this.clipPath(id) : this.resolveMedia(id, kind as 'media' | 'preview');
+    if (kind === 'scenetex') {
+      // 场景贴图：现解码（原始像素转 PNG；内嵌的 JPEG / PNG 原样给）
+      const n = Number(url.searchParams.get('n'));
+      const scene = await this.scene(id);
+      const tex = scene && Number.isInteger(n) ? await scene.texture(n) : null;
+      if (!tex) return new Response('Not found', { status: 404 });
+      return new Response(new Uint8Array(tex.bytes), {
+        status: 200,
+        headers: { 'Content-Type': tex.mime, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' },
+      });
+    }
+    const file =
+      kind === 'clip' ? this.clipPath(id) : kind === 'still' ? this.stillPath(id) : this.resolveMedia(id, kind as 'media' | 'preview');
     if (!file) return new Response('Not found', { status: 404 });
     let stat;
     try {

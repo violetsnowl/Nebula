@@ -5,6 +5,7 @@ import './modals.css';
 import type { DesktopWallpaperItem, DesktopWallpaperSetResult } from '../lib/playlist/ipcClient';
 import { hasDesktopAPI } from '../lib/playlist/ipcClient';
 import { ClipDecodeError, MAX_PARALLEL, clipRecordingSupported, recordPreviewClip, type ClipJob } from '../lib/wallpaperClip';
+import { SceneStillError, composeSceneStill } from '../lib/sceneStill';
 
 interface WallpaperPickerProps {
   onClose: () => void;
@@ -35,7 +36,7 @@ function baseKindLabel(item: DesktopWallpaperItem, playable: boolean): string {
   if (item.mediaType === 'image') return '静态壁纸';
   switch (item.projectType) {
     case 'scene':
-      return '场景壁纸 · 暂不支持';
+      return playable ? '场景壁纸 · 静帧' : '场景壁纸 · 做不了静帧';
     case 'web':
       return playable ? '网页壁纸' : '网页壁纸 · 缺少入口文件';
     case 'application':
@@ -49,12 +50,26 @@ function baseKindLabel(item: DesktopWallpaperItem, playable: boolean): string {
 
 /** 选中但放不了时给的说明（主进程已拦下的编码由它的 reason 说明）。 */
 function unplayableReason(item: DesktopWallpaperItem, broken: boolean): string {
-  if (broken) return '这个视频解码失败，软件里放不了';
+  if (broken) return item.projectType === 'scene' ? '这个场景做不了静帧' : '这个视频解码失败，软件里放不了';
   if (item.videoCodec === 'hevc' && !HEVC_OK) return '这个视频是 HEVC 编码，这台电脑的显卡解不了';
   return '';
 }
 
 const SHELL_STYLE = { '--mdl-w': '1100px' } as CSSProperties;
+
+/** 合成并保存场景静帧；成功返回 ''，失败返回给用户看的原因。 */
+async function makeSceneStill(id: string): Promise<string> {
+  const api = window.nebulaAPI!;
+  const recipe = await api.wallpaperSceneRecipe(id);
+  if (!recipe.ok || !recipe.data) return '这个场景解析不了，做不了静帧';
+  try {
+    const blob = await composeSceneStill(recipe.data);
+    const saved = await api.wallpaperSaveStill(id, new Uint8Array(await blob.arrayBuffer()));
+    return saved.ok && saved.data.saved ? '' : '静帧保存失败';
+  } catch (e) {
+    return e instanceof SceneStillError ? e.message : '静帧生成失败';
+  }
+}
 
 /** 把录制中的画布挂进卡片（画布由 wallpaperClip 持有，录完换成小片视频）。 */
 function CanvasSlot({ canvas }: { canvas: HTMLCanvasElement }) {
@@ -223,7 +238,9 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
     }
   }, [items, visible, clipUrls, canPlay]);
 
+  const busy = useRef(false);
   const apply = async (item: DesktopWallpaperItem): Promise<void> => {
+    if (busy.current) return;
     setHint('');
     if (!hasDesktopAPI()) return;
     const local = item.playable ? unplayableReason(item, !!broken[item.id]) : '';
@@ -231,17 +248,38 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
       setHint(local);
       return;
     }
-    const res = await window.nebulaAPI!.wallpaperSet(item.id);
-    if (!res.ok) {
-      setError(res.error);
-      return;
+    busy.current = true;
+    try {
+      let res = await window.nebulaAPI!.wallpaperSet(item.id);
+      if (res.ok && 'needsStill' in res.data) {
+        // 场景壁纸第一次用：叠图层合成高清静帧、存进缓存，再设一次
+        setHint('正在生成高清静帧…');
+        const reason = await makeSceneStill(item.id);
+        if (reason) {
+          setHint(reason);
+          // 这次打开期间卡片改标做不了，免得反复点
+          setBroken((prev) => ({ ...prev, [item.id]: true }));
+          return;
+        }
+        res = await window.nebulaAPI!.wallpaperSet(item.id);
+      }
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      if ('unsupported' in res.data) {
+        setHint(res.data.reason);
+        return;
+      }
+      if ('needsStill' in res.data) {
+        setHint('静帧没有存下来，请再试一次');
+        return;
+      }
+      onApply(item, res.data);
+      requestClose();
+    } finally {
+      busy.current = false;
     }
-    if ('unsupported' in res.data) {
-      setHint(res.data.reason);
-      return;
-    }
-    onApply(item, res.data);
-    requestClose();
   };
 
   return (

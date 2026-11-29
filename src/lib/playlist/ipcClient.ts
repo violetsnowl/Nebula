@@ -130,7 +130,20 @@ export interface DesktopWallpaperItem {
 export type DesktopWallpaperSetResult =
   | { url: string; type: 'video' | 'image' }
   | { url: string; type: 'web'; preview: string }
+  /** 场景壁纸还没有静帧：先合成（lib/sceneStill.ts）再设一次。 */
+  | { needsStill: true }
   | { unsupported: true; reason: string };
+
+export interface DesktopSceneRecipe {
+  recipe: {
+    width: number;
+    height: number;
+    clearColor: [number, number, number];
+    layers: Array<{ tex: number; x: number; y: number; width: number; height: number; rotation: number; alpha: number; additive: boolean }>;
+    textures: Array<{ name: string; width: number; height: number; video?: boolean }>;
+  };
+  textureUrls: string[];
+}
 
 export interface DesktopArtistRef {
   id: string;
@@ -308,6 +321,8 @@ export interface DesktopApi {
   wallpaperSaveClip: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean; clipUrl: string }>;
   /** 网页壁纸听声音用：主窗口的屏幕来源 id（取 Windows 系统回放音频），拿不到为 ''。 */
   wallpaperLoopbackSource: () => Promise<string>;
+  wallpaperSceneRecipe: (id: string) => IpcResult<DesktopSceneRecipe | null>;
+  wallpaperSaveStill: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean }>;
   /** 内嵌页面弹窗（登录页 / 验证页）：主进程请求渲染进程画外壳，渲染进程回报正文区位置、用户关闭。 */
   onSheetOpen: (cb: (sheet: DesktopSheetOpen) => void) => () => void;
   onSheetClosed: (cb: (sheet: { id: number }) => void) => () => void;

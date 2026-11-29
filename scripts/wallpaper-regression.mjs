@@ -172,5 +172,31 @@ assert.ok(set.unsupported && /MPEG-4/.test(set.reason));
   assert.equal((await web.handleWeb(new Request('wpweb://bbbbbbbbbbbbbbbb/index.html'))).status, 404);
 }
 
+// 7. 场景静帧：没有缓存时要求合成；存非 JPEG 拒收；存好后设为背景返回 still 图片；换版本删旧图
+{
+  const scene = new WallpaperLibrary('', path.join(dir, 'stills'));
+  scene.snapshot = { at: Date.now(), items: [] };
+  scene.index.set('cccccccccccccccc', { id: 'cccccccccccccccc', projectRoot: dir, media: '', preview: '', scenePackage: path.join(dir, 'scene.pkg'), webEntry: '', videoCodec: '', clipVersion: '', dependency: '', presetValues: null, stillVersion: 's1' });
+  assert.deepEqual(await scene.setBackground('cccccccccccccccc'), { needsStill: true });
+  assert.equal(await scene.saveStill('cccccccccccccccc', new Uint8Array(webm)), false, '非 JPEG 拒收');
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
+  assert.equal(await scene.saveStill('cccccccccccccccc', new Uint8Array(jpeg)), true);
+  const set = await scene.setBackground('cccccccccccccccc');
+  assert.equal(set.type, 'image');
+  assert.match(set.url, /^wallpaper:\/\/still\/cccccccccccccccc\?token=/);
+  const still = await scene.handle(new Request(set.url));
+  assert.equal(still.status, 200);
+  assert.equal(still.headers.get('content-type'), 'image/jpeg');
+  scene.index.get('cccccccccccccccc').stillVersion = 's2';
+  assert.deepEqual(await scene.setBackground('cccccccccccccccc'), { needsStill: true }, '场景包变了要重做');
+  await scene.saveStill('cccccccccccccccc', new Uint8Array(jpeg));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'stills')), ['cccccccccccccccc-s2.jpg']);
+  // 不给静帧目录：场景仍不可用
+  const noStill = new WallpaperLibrary('');
+  noStill.snapshot = scene.snapshot;
+  noStill.index = scene.index;
+  assert.ok((await noStill.setBackground('cccccccccccccccc')).unsupported);
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('wallpaper-regression ok');
