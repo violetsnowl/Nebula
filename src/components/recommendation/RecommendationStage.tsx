@@ -3,6 +3,7 @@ import { flowLabels, type RecommendationFlowView } from '../../hooks/recommendat
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { TonightConstellation } from './TonightConstellation';
+import { FlowAtmosphere } from './FlowAtmosphere';
 import './recommendation.css';
 
 type Props = {
@@ -100,6 +101,7 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, mo
   return (
     <section className="flow-stage" ref={stage} hidden={hidden} aria-label="星流" tabIndex={-1}
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
+      {!hidden && visible && <FlowAtmosphere cover={current?.cover ?? ''} />}
       {!hidden && visible && <div className="flow-depth" aria-hidden="true">
         {items.map((track, index) => <FlowCover key={track.id} track={track} slot={firstSlot + index} images={playing} />)}
       </div>}

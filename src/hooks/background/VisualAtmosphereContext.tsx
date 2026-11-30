@@ -9,6 +9,7 @@ export interface VisualAtmosphereValue {
   sample: CoverSample | null;
   coverMode: CoverBgMode;
   effectiveBg: BackgroundSetting;
+  isCoverBackground: boolean;
 }
 
 const Ctx = createContext<VisualAtmosphereValue | null>(null);

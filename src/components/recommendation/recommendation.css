@@ -47,6 +47,33 @@
   --flow-center: 39%;
   color: var(--fg); overflow: hidden; outline: none;
 }
+.flow-atmosphere { position: absolute; inset: 0; pointer-events: none; }
+.flow-fog {
+  position: absolute; inset: 0; overflow: hidden; opacity: 1;
+  --flow-near: rgb(0 99 85);
+  --flow-far: rgb(111 37 87);
+  --flow-dusk: rgb(9 13 27);
+  background: var(--flow-dusk);
+  transition: opacity 780ms cubic-bezier(.28,.08,.24,1);
+}
+.flow-fog span {
+  position: absolute; inset: -12%;
+  background:
+    radial-gradient(ellipse 57% 66% at 29% 29%, var(--flow-near), transparent 86%),
+    radial-gradient(ellipse 58% 73% at 80% 49%, var(--flow-far), transparent 79%),
+    radial-gradient(ellipse 56% 58% at 57% 88%, color-mix(in srgb, var(--flow-near) 46%, var(--flow-dusk)), transparent 82%);
+  animation: flow-fog-drift 24s ease-in-out infinite alternate;
+}
+.flow-fog::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgb(0 0 0 / .12), transparent 24%, transparent 54%, rgb(0 0 0 / .63));
+}
+.flow-fog[data-wallpaper], .flow-atmosphere[data-reveal-wallpaper] .flow-fog:not([data-current]) { opacity: 0; }
+.flow-fog[data-wallpaper] span { animation: none; }
+.flow-stage[data-rest] .flow-fog span { animation-play-state: paused; }
+@starting-style { .flow-fog[data-current]:not([data-wallpaper]) { opacity: 0; } }
+@keyframes flow-fog-drift { to { transform: translate3d(8%, -6%, 0) scale(1.07); } }
+@media (prefers-reduced-motion: reduce) { .flow-fog { transition: none; } .flow-fog span { animation: none; } }
 .flow-depth { position: absolute; inset: 0; pointer-events: none; }
 .flow-orbit {
   position: absolute; left: 50%; top: var(--flow-center); width: var(--flow-size); aspect-ratio: 1;
@@ -85,9 +112,9 @@
 .flow-exit { position: absolute; top: 56px; left: max(28px, 3vw); padding: 5px 0; font-size: 14px; }
 .flow-current { position: absolute; top: calc(var(--flow-center) + var(--flow-size) / 2 + 14px); left: 12%; right: 12%; text-align: center; pointer-events: none; }
 .flow-current h2 { font-size: clamp(20px, 2.6vw, 43px); margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.flow-current p { margin: 6px 0 0; color: var(--fg-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.flow-footer { position: absolute; inset: auto 20px 87px; text-align: center; font-size: 12px; color: var(--fg-2); }
-.flow-status { color: var(--fg-3s); min-height: 1.4em; margin: 0 0 4px; }
+.flow-current p { margin: 6px 0 0; color: var(--fg-2); font-size: 17px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flow-footer { position: absolute; inset: auto 20px 87px; text-align: center; font-size: 14px; color: var(--fg-2); }
+.flow-status { color: var(--fg-3s); font-size: 12px; min-height: 1.4em; margin: 0 0 4px; }
 .flow-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .flow-controls button { font-size: 16px; width: 30px; height: 28px; }
 .flow-controls button:disabled { opacity: .35; }

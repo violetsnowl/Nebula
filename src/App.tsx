@@ -567,8 +567,9 @@ export default function App() {
       sample: atmosphere.sample,
       coverMode: bgCoverMode,
       effectiveBg: effectiveBgSetting,
+      isCoverBackground: bgSetting.type === 'cover',
     }),
-    [atmosphere.palette, atmosphere.sample, bgCoverMode, effectiveBgSetting],
+    [atmosphere.palette, atmosphere.sample, bgCoverMode, effectiveBgSetting, bgSetting.type],
   );
 
   // 稳定 searchSlot（TopBar memo 化需要引用稳定）
