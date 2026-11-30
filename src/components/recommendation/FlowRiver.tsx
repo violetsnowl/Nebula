@@ -30,16 +30,16 @@ function project(depth: number) {
 function paint(nodes: Iterable<HTMLDivElement>, position: number) {
   for (const node of nodes) {
     const depth = Number(node.dataset.order) - position;
-    const { x, y, size, air, blur } = project(depth);
+    const { x: horizontal, y: vertical, size, air, blur } = project(depth);
     const detail = smooth((nearLimit + .85 - depth) / .72);
-    node.style.transform = `translate3d(${x.toFixed(3)}vw,${y.toFixed(3)}vh,0)`;
+    node.style.transform = `translate3d(${horizontal.toFixed(3)}vw,${vertical.toFixed(3)}vh,0)`;
     node.style.zIndex = `${200 - Math.min(192, Math.round(Math.abs(depth) * 16))}`;
     node.style.setProperty('--river-air', air.toFixed(3));
     node.style.setProperty('--river-dot', `${(2.4 + 5.2 * size).toFixed(2)}px`);
     if (node.hasAttribute('data-art')) {
       node.style.setProperty('--river-size', size.toFixed(4));
       node.style.setProperty('--river-detail', detail.toFixed(3));
-      node.style.setProperty('--river-blur', `${(blur / size).toFixed(2)}px`);
+      node.style.setProperty('--river-filter', blur > .08 ? `blur(${blur.toFixed(2)}px)` : 'none');
     }
   }
 }
@@ -53,10 +53,10 @@ function RiverTrack({ track, order, slot, art, setNode }: {
   const hint = slot > 0 && !ready;
   return <div className="flow-orbit" ref={setNode} data-order={order} data-slot={slot} data-art={cover ? '' : undefined}
     data-ready={ready ? '' : undefined} data-past={slot < 0 ? '' : undefined}>
-    {cover && <span className="river-art" aria-hidden="true">
+    {cover && <span className="river-focus" aria-hidden="true"><span className="river-art">
       <img src={cover} alt="" draggable={false} onLoad={() => setLoadedCover(cover)} onError={() => setLoadedCover('')}
         ref={node => { if (node?.complete && node.naturalWidth) setLoadedCover(cover); }} />
-    </span>}
+    </span></span>}
     <span className="river-probe" data-hint={hint ? '' : undefined}
       tabIndex={hint ? 0 : undefined} aria-label={hint ? `待播：${track.title}` : undefined}
       role={hint ? 'img' : undefined} aria-hidden={!hint || undefined}>

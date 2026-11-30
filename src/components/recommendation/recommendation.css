@@ -70,17 +70,17 @@
 }
 .flow-fog[data-wallpaper], .flow-atmosphere[data-reveal-wallpaper] .flow-fog:not([data-current]) { opacity: 0; }
 .flow-fog[data-wallpaper] span { animation: none; }
-.flow-stage[data-rest] .flow-fog span { animation-play-state: paused; }
+.flow-stage[data-rest] .flow-fog span, .flow-fog:not([data-current]) span { animation-play-state: paused; }
 @starting-style { .flow-fog[data-current]:not([data-wallpaper]) { opacity: 0; } }
 @keyframes flow-fog-drift { to { transform: translate3d(8%, -6%, 0) scale(1.07); } }
 @media (prefers-reduced-motion: reduce) { .flow-fog { transition: none; } .flow-fog span { animation: none; } }
 .flow-depth { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
 .flow-orbit { position: absolute; left: 50%; top: var(--flow-center); width: 0; height: 0; }
+.river-focus { position: absolute; inset: 0; filter: var(--river-filter, none); }
 .river-art, .flow-signal, .river-probe { position: absolute; left: 0; top: 0; translate: -50% -50%; }
 .river-art {
   width: var(--flow-size); aspect-ratio: 1; scale: var(--river-size, 1);
   opacity: calc(var(--river-air, 0) * var(--river-detail, 0));
-  filter: blur(var(--river-blur, 0px));
 }
 .flow-orbit img {
   display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 14px;
@@ -133,21 +133,35 @@
 @media (max-height: 540px) { .flow-stage { --flow-center: 42%; --flow-size: min(31vh,35vw); } }
 @media (prefers-reduced-motion: reduce) { .flow-orbit img, .flow-signal { transition: none; } .river-probe .flow-signal { animation: none; } }
 .flow-cover-hit { position: absolute; left: calc(50% - var(--flow-size) / 2); top: calc(var(--flow-center) - var(--flow-size) / 2); width: var(--flow-size); aspect-ratio: 1; }
-.tonight { position: absolute; top: 49px; right: max(30px, 4vw); width: clamp(136px, 16vw, 218px); color: var(--fg-2); text-align: right; }
-.tonight h3 { margin: 0; font-size: 13px; font-weight: 600; }
-.tonight h3 span { color: var(--fg-3s); margin-left: 4px; font-size: 11px; }
-.tonight-chart { display: block; width: 100%; aspect-ratio: 218 / 84; pointer-events: none; }
-.tonight-chart circle { fill: currentColor; }
-.tonight-chart polyline { fill: none; stroke: currentColor; stroke-width: 1; stroke-opacity: .42; stroke-dasharray: 1; animation: tonight-line 200ms ease-out both; }
+.tonight { position: absolute; top: max(46px, 6vh); right: max(28px, 4vw); width: clamp(178px, 19vw, 254px); color: var(--fg-row); }
+.tonight-heading, .tonight-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tonight h3 { margin: 0; color: var(--fg); font-size: 14px; font-weight: 600; }
+.tonight h3 span { color: var(--fg-row); font-weight: 500; font-variant-numeric: tabular-nums; }
+.tonight-sky { position: relative; aspect-ratio: 250 / 90; }
+.tonight-chart { display: block; width: 100%; height: 100%; pointer-events: none; }
+.tonight-chart path { fill: none; stroke-width: 1; stroke-opacity: .58; stroke-dasharray: 1; animation: tonight-line 200ms ease-out both; }
 @keyframes tonight-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.tonight-actions { display: flex; gap: 12px; justify-content: flex-end; }
-.tonight-actions button { background: none; padding: 2px 0; border: 0; color: var(--fg-2); font: inherit; font-size: 12px; }
-.tonight-actions button:hover:enabled, .tonight-list summary:hover { background: none; color: var(--fg); box-shadow: none; }
-.tonight-actions button:disabled { opacity: .45; }
-.tonight-list, .tonight-notice { font-size: 11px; color: var(--fg-3s); margin: 6px 0 0; }
-.tonight-list ol { margin: 4px 0 0; max-height: min(25vh, 220px); overflow: auto; text-align: left; background: var(--bg); padding: 4px 5px 4px 22px; }
+.tonight-star { position: absolute; display: grid; place-items: center; width: 24px; height: 20px; translate: -50% -50%; outline: none; }
+.tonight-point { width: 7px; aspect-ratio: 1; border-radius: 50%; background: var(--tonight-tone); transition: scale 160ms ease-out, filter 160ms ease-out; }
+.tonight-star:is(:hover, :focus-visible) .tonight-point { scale: 1.2; filter: brightness(1.24); }
+.tonight-star:is(:hover, :focus-visible) .flow-track-name { visibility: visible; }
+.tonight-star .flow-track-name { right: 2px; }
+.tonight button { background: none; padding: 4px 0; border: 0; color: var(--fg-row); font: inherit; font-size: 13px; white-space: nowrap; }
+.tonight button.tonight-save { font-weight: 600; }
+.tonight button:hover:enabled, .tonight-list summary:hover { background: none; color: var(--fg); box-shadow: none; }
+.tonight button:disabled { color: var(--fg-disabled); }
+.tonight-list, .tonight-notice { font-size: 12px; color: var(--fg-2); }
+.tonight-notice { margin: 4px 0 0; text-align: right; }
+.tonight-list ol { position: absolute; left: 0; right: 0; margin: 4px 0 0; max-height: min(25vh, 220px); overflow: auto; background: var(--bg); padding: 4px 5px 4px 22px; }
 .tonight-list li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tonight-flight { position: fixed; width: 34px; height: 34px; border-radius: 50%; background: currentColor; color: var(--fg); pointer-events: none; }
+.tonight-flight { position: fixed; left: 0; top: 0; width: 14px; height: 14px; pointer-events: none; offset-rotate: auto; }
 .tonight-flight[hidden] { display: none; }
-@media (max-width: 720px) { .tonight { top: 45px; right: 20px; } }
-@media (prefers-reduced-motion: reduce) { .tonight-chart polyline { animation: none; } }
+.tonight-comet { position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--tonight-tone) 72%, var(--fg)); }
+.tonight-tail {
+  position: absolute; right: 50%; top: calc(50% - 2px); width: min(7vw, 88px); height: 4px;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  background: linear-gradient(90deg, transparent, var(--tonight-tone)); animation: tonight-tail 620ms linear both;
+}
+@keyframes tonight-tail { 0%, 16% { opacity: 0; } 34%, 72% { opacity: 1; } 100% { opacity: .35; } }
+@media (max-width: 720px) { .tonight { top: 42px; right: 20px; } }
+@media (prefers-reduced-motion: reduce) { .tonight-chart path, .tonight-tail { animation: none; } .tonight-point { transition: none; } }
