@@ -70,7 +70,7 @@
 }
 .flow-fog[data-wallpaper], .flow-atmosphere[data-reveal-wallpaper] .flow-fog:not([data-current]) { opacity: 0; }
 .flow-fog[data-wallpaper] span { animation: none; }
-.flow-stage[data-rest] .flow-fog span, .flow-fog:not([data-current]) span { animation-play-state: paused; }
+.flow-atmosphere[data-rest] .flow-fog span, .flow-fog:not([data-current]) span { animation-play-state: paused; }
 @starting-style { .flow-fog[data-current]:not([data-wallpaper]) { opacity: 0; } }
 @keyframes flow-fog-drift { to { transform: translate3d(8%, -6%, 0) scale(1.07); } }
 @media (prefers-reduced-motion: reduce) { .flow-fog { transition: none; } .flow-fog span { animation: none; } }
