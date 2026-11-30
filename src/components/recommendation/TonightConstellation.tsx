@@ -36,7 +36,7 @@ export function TonightConstellation({ current, active, save }: Props) {
     draft.current = updated;
     setTracks(updated);
     setNotice('已留下这首歌');
-    const cover = panel.current?.closest('.flow-stage')?.querySelector('.flow-orbit[data-slot="0"]');
+    const cover = panel.current?.closest('.flow-stage')?.querySelector('.flow-orbit[data-slot="0"] .river-art, .flow-cover-hit');
     const coverRect = cover?.getBoundingClientRect();
     const svgRect = graph.current?.getBoundingClientRect();
     const star = flight.current;

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flowLabels, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { TonightConstellation } from './TonightConstellation';
 import { FlowAtmosphere } from './FlowAtmosphere';
+import { FlowRiver } from './FlowRiver';
 import './recommendation.css';
 
 type Props = {
@@ -36,28 +37,12 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
   return failed ? '这首歌暂不可播放，可手动切换。' : '';
 }
 
-function FlowCover({ track, slot, images }: { track: DesktopTrack; slot: number; images: boolean }) {
-  const [loadedCover, setLoadedCover] = useState('');
-  const style = { '--flow-depth': Math.max(0, slot), '--flow-ribbon': Math.sin(slot * .44), '--flow-lift': Math.pow(Math.max(slot, 0), .66) } as CSSProperties;
-  const image = track.cover && (slot === 0 || (images && slot >= -1 && slot <= 3));
-  const ready = !!image && loadedCover === track.cover;
-  return (
-    <div className="flow-orbit" style={style} data-slot={slot <= 3 ? slot : 'far'} data-ready={ready ? '' : undefined}>
-      <span className="flow-signal" />
-      {image && <img src={track.cover} alt="" draggable={false} onLoad={() => setLoadedCover(track.cover)}
-        onError={() => setLoadedCover('')} ref={node => { if (node?.complete && node.naturalWidth) setLoadedCover(track.cover); }} />}
-    </div>
-  );
-}
-
 export function RecommendationStage({ view, playing, hidden, blocked, failed, move, open, close, saveTonight }: Props) {
   const stage = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.entries[view.cursor]?.track;
   const status = statusLine(view, failed);
   const hasNext = view.entries.length > view.cursor + 1 || !!view.state?.queue.length;
-  const items = [...view.entries.slice(Math.max(0, view.cursor - 2), view.cursor + 13).map(item => item.track), ...view.state?.queue ?? []].slice(0, 15);
-  const firstSlot = -Math.min(2, Math.max(0, view.cursor));
   const restart = !hasNext && view.alert !== 'opening' && view.state?.status !== 'loading' && (view.source === 'bodian-recommend' || !view.state);
 
   useEffect(() => {
@@ -102,9 +87,7 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, mo
     <section className="flow-stage" ref={stage} hidden={hidden} aria-label="星流" tabIndex={-1}
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
       {!hidden && visible && <FlowAtmosphere cover={current?.cover ?? ''} />}
-      {!hidden && visible && <div className="flow-depth" aria-hidden="true">
-        {items.map((track, index) => <FlowCover key={track.id} track={track} slot={firstSlot + index} images={playing} />)}
-      </div>}
+      {!hidden && visible && current && <FlowRiver key={view.state?.id ?? view.source} view={view} active={playing} />}
       {current && <div className="flow-cover-hit" aria-hidden="true" />}
       <TonightConstellation current={current} active={!hidden && !blocked} save={saveTonight} />
       <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>

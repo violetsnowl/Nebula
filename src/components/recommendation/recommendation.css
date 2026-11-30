@@ -44,7 +44,7 @@
 .flow-stage {
   position: absolute; inset: 0; z-index: 3;
   --flow-size: clamp(136px, min(34vw, 43vh), 430px);
-  --flow-center: 39%;
+  --flow-center: 43%;
   color: var(--fg); overflow: hidden; outline: none;
 }
 .flow-atmosphere { position: absolute; inset: 0; pointer-events: none; }
@@ -74,35 +74,42 @@
 @starting-style { .flow-fog[data-current]:not([data-wallpaper]) { opacity: 0; } }
 @keyframes flow-fog-drift { to { transform: translate3d(8%, -6%, 0) scale(1.07); } }
 @media (prefers-reduced-motion: reduce) { .flow-fog { transition: none; } .flow-fog span { animation: none; } }
-.flow-depth { position: absolute; inset: 0; pointer-events: none; }
-.flow-orbit {
-  position: absolute; left: 50%; top: var(--flow-center); width: var(--flow-size); aspect-ratio: 1;
-  display: grid; place-items: center; transform-origin: center;
-  --flow-scale: calc(0.39 / max(1, var(--flow-depth)));
-  --flow-x: calc(var(--flow-ribbon) * min(39vw, 560px));
-  --flow-y: calc(-1 * min(26vh, var(--flow-lift) * 8vh));
-  translate: calc(-50% + var(--flow-x)) calc(-50% + var(--flow-y));
-  scale: var(--flow-scale); opacity: .64;
-  transition: translate 440ms cubic-bezier(.18,.82,.29,1), scale 440ms cubic-bezier(.18,.82,.29,1), opacity 300ms ease;
+.flow-depth { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
+.flow-orbit { position: absolute; left: 50%; top: var(--flow-center); width: 0; height: 0; }
+.river-art, .flow-signal, .river-probe { position: absolute; left: 0; top: 0; translate: -50% -50%; }
+.river-art {
+  width: var(--flow-size); aspect-ratio: 1; scale: var(--river-size, 1);
+  opacity: calc(var(--river-air, 0) * var(--river-detail, 0));
+  filter: blur(var(--river-blur, 0px));
 }
-.flow-orbit[data-slot='0'] { z-index: 4; --flow-x: 0px; --flow-y: 0px; --flow-scale: 1; opacity: 1; }
-.flow-orbit[data-slot='1'] { z-index: 3; }
-.flow-orbit[data-slot='2'] { z-index: 2; }
-.flow-orbit[data-slot='-1'], .flow-orbit[data-slot='-2'] {
-  --flow-x: calc(-1 * min(39vw, 550px)); --flow-y: 21vh; --flow-scale: .55; opacity: 0;
-}
-.flow-orbit[data-slot='-2'] { --flow-y: 34vh; --flow-scale: .4; }
-.flow-orbit[data-slot='far'] { --flow-x: calc(var(--flow-ribbon) * min(29vw, 400px)); --flow-y: calc(-1 * min(32vh, var(--flow-lift) * 8vh)); }
-.flow-orbit img, .flow-signal { grid-area: 1 / 1; }
 .flow-orbit img {
-  width: 100%; height: 100%; object-fit: cover; border-radius: clamp(7px, 1vw, 14px);
+  display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 14px;
   opacity: 0; transition: opacity 270ms ease-out;
 }
 .flow-orbit[data-ready] img { opacity: 1; }
-.flow-signal { width: 16%; height: 16%; border-radius: 50%; background: currentColor; opacity: .6; transition: opacity 220ms ease-out; }
-.flow-orbit[data-ready] .flow-signal { opacity: 0; }
-.flow-orbit[data-slot='0']:not([data-ready]) .flow-signal { width: 5px; height: 5px; }
-.flow-stage[data-rest] .flow-orbit { transition: none; }
+.flow-signal {
+  width: var(--river-dot, 4px); aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--fg) 82%, var(--acc)); opacity: var(--river-air, 0);
+  transition: scale 160ms ease-out, filter 160ms ease-out;
+}
+.flow-orbit[data-ready] .flow-signal { opacity: calc(var(--river-air) * (1 - var(--river-detail))); }
+.flow-orbit[data-past] .flow-signal { opacity: 0; }
+.flow-orbit[data-slot='0'] .flow-signal { width: 5px; }
+.river-probe { width: 10px; height: 18px; pointer-events: none; outline: none; }
+.river-probe[data-hint] { pointer-events: auto; }
+.river-probe .flow-signal { left: 50%; top: 50%; }
+.flow-depth:not([data-moving]) .flow-signal { transition-property: opacity, scale, filter; }
+.river-probe[data-hint] .flow-signal { animation: river-arrive 260ms ease-out; }
+.flow-depth[data-moving] .river-probe { pointer-events: none; }
+.flow-track-name {
+  position: absolute; right: 0; bottom: 100%; width: max-content; max-width: min(210px, 36vw);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
+  color: var(--fg); font-size: 13px; font-weight: 500; line-height: 1.4;
+  text-shadow: 0 1px 5px rgb(0 0 0 / .9); visibility: hidden;
+}
+.river-probe:is(:hover, :focus-visible) .flow-signal { opacity: 1; scale: 1.15; filter: brightness(1.18); }
+.river-probe:is(:hover, :focus-visible) .flow-track-name { visibility: visible; }
+@keyframes river-arrive { from { opacity: 0; } }
 .flow-exit, .flow-controls button, .flow-retry, .flow-source select, .flow-entry {
   border: 0; background: none; color: var(--fg-2); font: inherit;
 }
@@ -112,22 +119,19 @@
 .flow-exit { position: absolute; top: 56px; left: max(28px, 3vw); padding: 5px 0; font-size: 14px; }
 .flow-current { position: absolute; top: calc(var(--flow-center) + var(--flow-size) / 2 + 14px); left: 12%; right: 12%; text-align: center; pointer-events: none; }
 .flow-current h2 { font-size: clamp(20px, 2.6vw, 43px); margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.flow-current p { margin: 6px 0 0; color: var(--fg-2); font-size: 17px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.flow-footer { position: absolute; inset: auto 20px 87px; text-align: center; font-size: 14px; color: var(--fg-2); }
+.flow-current p { margin: 6px 0 0; color: var(--fg-row); font-size: 17px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flow-footer { position: absolute; inset: auto 20px 96px; text-align: center; font-size: 14px; color: var(--fg-row); }
 .flow-status { color: var(--fg-3s); font-size: 12px; min-height: 1.4em; margin: 0 0 4px; }
 .flow-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .flow-controls button { font-size: 16px; width: 30px; height: 28px; }
 .flow-controls button:disabled { opacity: .35; }
-.flow-source select { color-scheme: dark; }
+.flow-source select { color-scheme: dark; color: inherit; font-weight: 500; cursor: pointer; }
 .flow-retry { padding: 4px 8px; }
 .flow-entry { padding: 4px 0; text-align: left; font-size: 13px; }
 .flow-entry.is-primary { color: var(--fg-row); font-weight: 650; }
 .flow-entry.is-primary:hover { color: var(--fg); }
-@starting-style {
-  .flow-orbit[data-slot='far'] { opacity: 0; }
-}
-@media (max-height: 540px) { .flow-stage { --flow-center: 35%; --flow-size: min(31vh,35vw); } }
-@media (prefers-reduced-motion: reduce) { .flow-orbit, .flow-orbit img, .flow-signal { transition: none; } }
+@media (max-height: 540px) { .flow-stage { --flow-center: 42%; --flow-size: min(31vh,35vw); } }
+@media (prefers-reduced-motion: reduce) { .flow-orbit img, .flow-signal { transition: none; } .river-probe .flow-signal { animation: none; } }
 .flow-cover-hit { position: absolute; left: calc(50% - var(--flow-size) / 2); top: calc(var(--flow-center) - var(--flow-size) / 2); width: var(--flow-size); aspect-ratio: 1; }
 .tonight { position: absolute; top: 49px; right: max(30px, 4vw); width: clamp(136px, 16vw, 218px); color: var(--fg-2); text-align: right; }
 .tonight h3 { margin: 0; font-size: 13px; font-weight: 600; }
