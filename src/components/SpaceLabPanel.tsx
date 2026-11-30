@@ -117,6 +117,10 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount, recommenda
           </button>
         )}
         {recommendation?.failed && <p className="sl-hint" role="status">推荐流开关未能更新。</p>}
+        <button type="button" className="sl-row sl-tg" aria-pressed={lab.foyer} onClick={() => setSpaceLab({ foyer: !lab.foyer })}>
+          <span>门厅</span>
+          <i aria-hidden="true" />
+        </button>
       </div>
 
       <footer className="sl-foot">

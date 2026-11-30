@@ -15,6 +15,8 @@
 
 > 「穿行（空间歌词）」正式规格已落档 `docs/design/NEBULA_UI_SYSTEM.md` §7.1c，临时交接文件 `TRAVEL_HANDOFF.md` 已于 `#316` 归档删除。
 >
+> 门厅实验的入口、调色和转场约定见 `docs/project/FOYER.md`。
+>
 > `NEBULA_PLAYER_DESIGN_SPEC.md` / `PLAYER_AGENT_BRIEF.md` / `PLAYER_IMPL_PLAN.md` 已随 UI 分支合入 main（2026-11-16），在 `docs/design/` 下。
 >
 > 全局 UI 重构（UI 分支）：

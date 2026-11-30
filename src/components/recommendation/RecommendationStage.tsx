@@ -14,6 +14,7 @@ type Props = {
   hidden: boolean;
   blocked: boolean;
   failed: boolean;
+  sharedAtmosphere?: boolean;
   move: (step: -1 | 1) => void;
   open: (source: FlowSource, restart?: boolean) => void;
   close: () => void;
@@ -38,7 +39,7 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
   return failed ? '这首歌暂不可播放，可手动切换。' : '';
 }
 
-export function RecommendationStage({ view, playing, hidden, blocked, failed, move, open, close, saveTonight }: Props) {
+export function RecommendationStage({ view, playing, hidden, blocked, failed, sharedAtmosphere, move, open, close, saveTonight }: Props) {
   const stage = useRef<HTMLElement>(null);
   const { isCoverBackground } = useVisualAtmosphere();
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
@@ -88,7 +89,7 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, mo
   return (
     <section className="flow-stage" ref={stage} hidden={hidden} aria-label="星流" tabIndex={-1}
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
-      {!hidden && visible && <FlowAtmosphere cover={current?.cover ?? ''} revealWallpaper={!isCoverBackground} paused={!playing} />}
+      {!hidden && visible && !sharedAtmosphere && <FlowAtmosphere cover={current?.cover ?? ''} revealWallpaper={!isCoverBackground} paused={!playing} />}
       {!hidden && visible && current && <FlowRiver key={view.state?.id ?? view.source} view={view} active={playing} />}
       {current && <div className="flow-cover-hit" aria-hidden="true" />}
       <TonightConstellation current={current} active={!hidden && !blocked} save={saveTonight} />

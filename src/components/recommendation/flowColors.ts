@@ -6,7 +6,12 @@ const samples = new Map<string, Promise<FlowPalette | null>>();
 const hueDistance = (first: number, second: number) => Math.abs(((first - second + 540) % 360) - 180);
 const color = (hue: number, sat: number, light: number) => `hsl(${Math.round(hue)} ${Math.round(sat)}% ${light}%)`;
 
-function readColors(image: HTMLImageElement): FlowPalette | null {
+export function fieldFromHue(hue: number, sat: number, secondary?: number): FlowPalette {
+  const farHue = secondary ?? hue + (hue >= 85 && hue < 265 ? 100 : -80);
+  return { near: color(hue, sat, 33), far: color(farHue, sat * .86, 27), dusk: color(hue - 12, sat * .62, 9), star: color(hue, sat, 74) };
+}
+
+function readColors(image: CanvasImageSource): FlowPalette | null {
   const size = 36;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -35,9 +40,12 @@ function readColors(image: HTMLImageElement): FlowPalette | null {
   const angle = (bin: typeof main) => (Math.atan2(bin.y, bin.x) * 180 / Math.PI + 360) % 360;
   const hue = angle(main);
   const shade = picks.find(bin => bin.weight >= main.weight * .2 && hueDistance(hue, angle(bin)) >= 35);
-  const farHue = shade ? angle(shade) : hue + (hue >= 85 && hue < 265 ? 100 : -80);
   const sat = Math.min(82, Math.max(52, 42 + main.chroma / main.weight * 58));
-  return { near: color(hue, sat, 33), far: color(farHue, sat * .86, 27), dusk: color(hue - 12, sat * .62, 9), star: color(hue, sat, 74) };
+  return fieldFromHue(hue, sat, shade ? angle(shade) : undefined);
+}
+
+export function sampleFlowColors(image: CanvasImageSource): FlowPalette | null {
+  try { return readColors(image); } catch { return null; }
 }
 
 export function flowColors(src: string): Promise<FlowPalette | null> {
@@ -53,9 +61,7 @@ export function flowColors(src: string): Promise<FlowPalette | null> {
     };
     const timer = window.setTimeout(() => { finish(null); image.removeAttribute('src'); }, 4000);
     image.crossOrigin = 'anonymous';
-    image.onload = () => {
-      try { finish(readColors(image)); } catch { finish(null); }
-    };
+    image.onload = () => finish(sampleFlowColors(image));
     image.onerror = () => finish(null);
     image.src = src;
   });

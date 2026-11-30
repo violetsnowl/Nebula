@@ -16,7 +16,7 @@ import { OverlayStack } from './components/OverlayStack';
 import { TooltipLayer } from './components/TooltipLayer';
 import { LyricSourceProbe } from './components/LyricSourceProbe';
 import { SpaceLabPanel } from './components/SpaceLabPanel';
-import type { StageLayout } from './lib/space/lab';
+import { useFoyerEnabled, type StageLayout } from './lib/space/lab';
 import type { SpaceWorld } from './lib/space/world';
 import { audioPlayer } from './lib/audio/AudioPlayer';
 import type { PanController } from './lib/panEngine';
@@ -25,6 +25,8 @@ import type { BackgroundSetting } from './lib/backgrounds';
 import { generateTracks, isDemoNebulaEnabled } from './lib/catalog';
 import type { Track } from './lib/catalog';
 import { EmptyNebula, useEmptyPhase } from './components/EmptyNebula';
+import { Foyer } from './components/foyer/Foyer';
+import { useFoyerPalette } from './components/foyer/useFoyerPalette';
 import { mulberry32 } from './lib/rng';
 import { hasDesktopAPI, streamTrack, toBackendTrack, toFrontendTrack, type DesktopTrack } from './lib/playlist/ipcClient';
 import { loadPlaybackSources, resolveTrackForPlay, selectPlaybackSource, selectQuality } from './lib/audio/desktopPlayback';
@@ -40,6 +42,7 @@ import { useRecommendationGate } from './hooks/recommendation/useRecommendationG
 import { useRecommendationFlow } from './hooks/recommendation/useRecommendationFlow';
 import { useTonightPlaylists } from './hooks/recommendation/useTonightPlaylists';
 import { RecommendationStage } from './components/recommendation/RecommendationStage';
+import { FlowAtmosphere } from './components/recommendation/FlowAtmosphere';
 import { useOverlays } from './hooks/overlays/useOverlays';
 import { useLyrics } from './hooks/lyrics/useLyrics';
 import { useBackground } from './hooks/background/useBackground';
@@ -58,14 +61,17 @@ import { libraryService } from './lib/library';
 const CARD_COUNT = 1000;
 
 /** localStorage 里是否有可恢复的会话歌单（同步嗅探，只用于决定首帧要不要闪一下空状态）。 */
-function hasSavedSession(): boolean {
+function readStartupSession(): { available: boolean; currentId?: number; currentTrack?: Pick<DesktopTrack, 'platform' | 'sourceId'> } {
   try {
     const raw = localStorage.getItem('music-nebula.session');
-    if (!raw) return false;
-    const s = JSON.parse(raw) as { tracks?: unknown[]; mergedId?: unknown };
-    return (Array.isArray(s.tracks) && s.tracks.length > 0) || (typeof s.mergedId === 'string' && s.mergedId.length > 0);
+    if (!raw) return { available: false };
+    const session = JSON.parse(raw) as { tracks?: unknown[]; mergedId?: unknown; currentId?: unknown; currentTrack?: DesktopTrack };
+    const available = (Array.isArray(session.tracks) && session.tracks.length > 0) || (typeof session.mergedId === 'string' && session.mergedId.length > 0);
+    const track = session.currentTrack;
+    return { available, currentId: typeof session.currentId === 'number' ? session.currentId : undefined,
+      currentTrack: track ? { platform: track.platform, sourceId: track.sourceId } : undefined };
   } catch {
-    return false;
+    return { available: false };
   }
 }
 
@@ -111,7 +117,11 @@ export default function App() {
   const { songs } = useLibrary();
   // 会话恢复在 useStage 的挂载 effect 里做（首帧曲库仍是空的）：有会话时首帧不能闪空状态，
   // 所以先同步嗅探 localStorage，等恢复 effect 跑完（下面那个 effect 在它之后）再放开
-  const [sessionPending, setSessionPending] = useState(hasSavedSession);
+  const [startupSession] = useState(readStartupSession);
+  const [sessionPending, setSessionPending] = useState(startupSession.available);
+  const foyerEnabled = useFoyerEnabled() && !demoNebula;
+  const [welcomeAtStartup] = useState(foyerEnabled);
+  const [foyerDismissed, setFoyerDismissed] = useState(false);
 
   // ---------- 多平台账号状态（领域 hook：useAccounts） ----------
   const {
@@ -129,13 +139,15 @@ export default function App() {
   const recommendation = useRecommendationGate();
   const flow = useRecommendationFlow(recommendation.enabled);
   const tonight = useTonightPlaylists(recommendation.enabled);
-  const enterFlow = useCallback(() => flow.open(accounts.netease?.loggedIn ? 'netease-fm'
-    : accounts.qq?.loggedIn ? 'qq-radio' : accounts.bodian?.loggedIn ? 'bodian-recommend' : 'netease-fm'), [accounts, flow.open]);
+  const flowSource = accounts.netease?.loggedIn ? 'netease-fm' : accounts.qq?.loggedIn ? 'qq-radio'
+    : accounts.bodian?.loggedIn ? 'bodian-recommend' : undefined;
+  const enterFlow = useCallback(() => flow.open(flowSource ?? 'netease-fm'), [flowSource, flow.open]);
+  const hasConstellation = !!(accounts.netease?.loggedIn || accounts.qq?.loggedIn || accounts.kugou?.loggedIn || accounts.applemusic?.loggedIn);
 
   // 转发 ref：打破 TDZ，保持 hook 调用顺序稳定（resetImportState / beginImport 在其后定义）
   const sessionStartRef = useRef<() => void>(() => {});
   const commitRef = useRef<(c: ImportCommit) => void>(() => {});
-  const handleImportSessionStart = useCallback(() => sessionStartRef.current(), []);
+  const handleImportSessionStart = useCallback(() => { setFoyerDismissed(true); sessionStartRef.current(); }, []);
   const handleImportCommitted = useCallback((c: ImportCommit) => commitRef.current(c), []);
   const importer = usePlaylistImport({
     onSessionStart: handleImportSessionStart,
@@ -205,10 +217,30 @@ export default function App() {
 
   // 低频播放状态（不含 currentTime/duration；高频值由叶子组件订阅）
   const playerState = usePlayback();
+  const resumeSong = playerState.song && (startupSession.currentTrack
+    ? startupSession.currentTrack.platform === playerState.song.source && startupSession.currentTrack.sourceId === playerState.song.sourceId
+    : startupSession.currentId === playerState.song.id) ? playerState.song : null;
+  const showEmpty = !demoNebula && songs.length === 0 && !sessionPending;
+  const inPlayback = playerState.playing || playerState.loading;
+  const showFoyer = foyerEnabled && !foyerDismissed && (welcomeAtStartup || showEmpty) && !flow.view && !nowPlayingOpen && !inPlayback;
+  const foyerPhase = useEmptyPhase(showFoyer);
+  const dismissFoyer = useCallback(() => setFoyerDismissed(true), []);
+  useEffect(() => {
+    if (foyerEnabled && (flow.view || nowPlayingOpen || inPlayback)) dismissFoyer();
+  }, [foyerEnabled, flow.view, nowPlayingOpen, inPlayback, dismissFoyer]);
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    if (!foyerEnabled) return;
+    const update = () => setVisible(document.visibilityState === 'visible');
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [foyerEnabled]);
 
   // ---------- 背景/界面设置领域（useBackground 产出 VisualAtmosphere；useInterfaceSettings） ----------
   const background = useBackground({
     coverKey: playerState.song?.cover ?? '',
+    deferWallpaperRestore: foyerEnabled && (showFoyer || !!flow.view),
   });
   const {
     bgSetting,
@@ -219,6 +251,14 @@ export default function App() {
     applyWallpaperResult,
     handleBgFile,
   } = background;
+  const foyerPalette = useFoyerPalette(showFoyer, bgSetting, resumeSong?.cover ?? '');
+  const flowEntry = flow.view?.entries[flow.view.cursor];
+  const flowPlaying = inPlayback && flowEntry?.playbackId === playerState.song?.id;
+  const fieldWanted = foyerEnabled && !nowPlayingOpen && (showFoyer || !!flow.view);
+  const [fieldSeen, setFieldSeen] = useState(fieldWanted);
+  if (fieldWanted && !fieldSeen) setFieldSeen(true);
+  const fieldPhase = useEmptyPhase(fieldWanted || (fieldSeen && foyerEnabled && !nowPlayingOpen && !background.wallpaperReady));
+  if (fieldSeen && !fieldWanted && fieldPhase === 'off') setFieldSeen(false);
   const interfaceSettings = useInterfaceSettings();
   const {
     uiHideCards,
@@ -282,8 +322,7 @@ export default function App() {
   // 两次 setState 合并成一次渲染（有会话时空状态一帧都不出现）
   useEffect(() => setSessionPending(false), []);
   /** 首次启动空状态：曲库里没有任何真实歌曲（演示开关打开时从不显示）。 */
-  const showEmpty = !demoNebula && songs.length === 0 && !sessionPending;
-  const emptyPhase = useEmptyPhase(showEmpty);
+  const emptyPhase = useEmptyPhase(showEmpty && (!foyerEnabled || (foyerPhase === 'off' && !flow.view)));
 
   // 回到中心 = G2 透镜圆按钮（NEBULA_UI_SYSTEM §3.3）
   const centerRef = useRef<HTMLButtonElement>(null);
@@ -308,7 +347,7 @@ export default function App() {
   // 聆听中悬停态由 CSS 压回普通态（.app[data-lk] .music-card.is-hovered），一动鼠标自然恢复。
   // 侧栏 / 设置 / 顶部搜索面板开着、鼠标不动也算静止（#125，用户确认）；在搜索框里打字由引擎的输入框判断挡住
   const listenBlocked = !!contextMenu || !!infoModal || wallpaperOpen || loginSheetOpen || importing;
-  const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view, nowPlayingOpen);
+  const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view || showFoyer, nowPlayingOpen);
 
   /** 全网搜索点播：仅播放该曲，不影响当前队列；播完自动接回歌单（playTransient）。 */
   const handlePlayNetworkSong = useCallback((track: Track) => {
@@ -397,11 +436,12 @@ export default function App() {
   };
 
   const openRecommendation = useCallback((meta: PlaylistMeta, tracks: DesktopTrack[]) => {
+    dismissFoyer();
     flow.close();
     resetImportState();
     playlist.setCurrent(meta);
     beginImport(meta.name, tracks.map((track, index) => toFrontendTrack(track, index)));
-  }, [beginImport, flow.close, playlist.setCurrent, resetImportState]);
+  }, [beginImport, dismissFoyer, flow.close, playlist.setCurrent, resetImportState]);
 
   useEffect(() => {
     audioPlayer.retryResolver = resolveTrackForPlay;
@@ -497,6 +537,16 @@ export default function App() {
     setPlaylistDockRequest((r) => ({ panel: 'import', focusInput: true, nonce: (r?.nonce ?? 0) + 1 }));
     showPanel('left');
   }, [showPanel]);
+  const handleFoyerImport = useCallback(() => {
+    setPlaylistDockRequest(request => ({ panel: 'import', nonce: (request?.nonce ?? 0) + 1 }));
+    showPanel('left');
+  }, [showPanel]);
+  const resumeFromFoyer = useCallback(() => {
+    const playback = audioPlayer.getState();
+    if (!playback.song || playback.playing || playback.loading) return;
+    dismissFoyer();
+    audioPlayer.toggle();
+  }, [dismissFoyer]);
   const handleEmptyConstellation = useCallback(() => {
     setPlaylistDockRequest((request) => ({ panel: 'playlists', recommendations: true, nonce: (request?.nonce ?? 0) + 1 }));
     showPanel('left');
@@ -598,10 +648,15 @@ export default function App() {
           data-empty={emptyPhase === 'off' ? undefined : emptyPhase}
           data-ls={nowPlayingOpen ? '' : undefined}
           data-flow={flow.view ? '' : undefined}
+          data-foyer={foyerPhase === 'off' ? undefined : foyerPhase}
         >
       <BackgroundLayer setting={effectiveBgSetting} coverMode={bgSetting.type === 'cover' ? bgCoverMode : undefined} />
+      {foyerEnabled && visible && !nowPlayingOpen && fieldPhase !== 'off' && <div className="foyer-field" data-phase={fieldPhase}>
+        <FlowAtmosphere cover={flowEntry?.track.cover} palette={showFoyer ? foyerPalette : undefined}
+          revealWallpaper={!!flow.view && bgSetting.type !== 'cover'} paused={!showFoyer && !flowPlaying} />
+      </div>}
       {flow.view && <RecommendationStage view={flow.view}
-        playing={(playerState.playing || playerState.loading) && flow.view.entries[flow.view.cursor]?.playbackId === playerState.song?.id}
+        playing={flowPlaying} sharedAtmosphere={foyerEnabled}
         hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
         open={flow.open} close={flow.close} move={flow.move} saveTonight={tonight.save} />}
 
@@ -671,6 +726,12 @@ export default function App() {
         onFlow={recommendation.enabled && fewPlaylists ? enterFlow : undefined}
         onConstellation={handleEmptyConstellation}
       />
+      {foyerPhase !== 'off' && <Foyer phase={foyerPhase}
+        song={resumeSong}
+        onResume={resumeFromFoyer} onMain={songs.length ? dismissFoyer : undefined}
+        onFlow={recommendation.enabled && flowSource ? enterFlow : undefined}
+        onConstellation={recommendation.enabled && hasConstellation ? handleEmptyConstellation : undefined}
+        onImport={handleFoyerImport} onLogin={handleEmptyLogin} />}
 
       <TopBar
         visible={edge.top}

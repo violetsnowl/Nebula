@@ -36,6 +36,8 @@ function settingFromWallpaper(result: DesktopWallpaperSetResult): BackgroundSett
 interface UseBackgroundOptions {
   /** 封面变化 key（由 App 传入播放器当前封面，仅用于重采样触发）。 */
   coverKey: string;
+  /** 门厅只采样已加载的背景。即便保存的是场景静帧，按 id 恢复也可能启动 Wallpaper Engine。 */
+  deferWallpaperRestore?: boolean;
 }
 
 /**
@@ -43,31 +45,30 @@ interface UseBackgroundOptions {
  * 拥有 bgSetting / bgCoverMode，产出 VisualAtmosphere；
  * 只写自己的环境光 CSS 变量，**不直接修改歌词/玻璃**（歌词配色经中间层由消费端推导）。
  */
-export function useBackground({ coverKey }: UseBackgroundOptions) {
+export function useBackground({ coverKey, deferWallpaperRestore }: UseBackgroundOptions) {
+  const [saved] = useState(loadBackground);
+  const savedId = wallpaperIdOf(saved);
+  const [restored, setRestored] = useState(() => !savedId || !hasDesktopAPI());
+  const restoration = useRef<Promise<BackgroundSetting | null>>();
   // 保存的是壁纸库壁纸时，地址口令已过期：先按跟随封面显示，等下面按 id 换到新地址再切过去
-  const [bgSetting, setBgSetting] = useState<BackgroundSetting>(() => {
-    const saved = loadBackground();
-    return wallpaperIdOf(saved) ? { type: 'cover' } : saved;
-  });
+  const [bgSetting, setBgSetting] = useState<BackgroundSetting>(() => savedId ? { type: 'cover' } : saved);
   /** 用户这次启动后自己换过背景：恢复结果晚到时不再覆盖。 */
   const userPicked = useRef(false);
 
   useEffect(() => {
-    const id = wallpaperIdOf(loadBackground());
-    if (!id || !hasDesktopAPI()) return;
+    if (!savedId || !hasDesktopAPI() || deferWallpaperRestore || userPicked.current) return;
     let cancelled = false;
-    window.nebulaAPI!
-      .wallpaperSet(id)
-      .then((res) => {
-        if (cancelled || userPicked.current || !res.ok) return;
-        const next = settingFromWallpaper(res.data);
-        if (next) setBgSetting(next);
-      })
-      .catch(() => {});
+    restoration.current ??= window.nebulaAPI!.wallpaperSet(savedId)
+      .then(res => res.ok ? settingFromWallpaper(res.data) : null).catch(() => null);
+    void restoration.current.then(next => {
+      if (cancelled || userPicked.current) return;
+      if (next) setBgSetting(next);
+      setRestored(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [deferWallpaperRestore, savedId]);
   const [bgCoverMode, setBgCoverMode] = useState<CoverBgMode>(() => {
     // v2：全局 UI 重构后默认「环境光」（NEBULA_UI_SYSTEM §4.3）。只剩环境光和雾中封面两种，已删除的旧模式迁移到环境光。
     let m: string | null = null;
@@ -263,5 +264,6 @@ export function useBackground({ coverKey }: UseBackgroundOptions) {
     };
   }, [bgSetting, coverKey]);
 
-  return { bgSetting, bgCoverMode, atmosphere, handleSelectBg, handleCoverMode, applyWallpaperResult, handleBgFile };
+  return { bgSetting, bgCoverMode, atmosphere, handleSelectBg, handleCoverMode, applyWallpaperResult, handleBgFile,
+    wallpaperReady: restored || userPicked.current };
 }

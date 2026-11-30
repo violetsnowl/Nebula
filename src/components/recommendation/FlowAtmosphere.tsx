@@ -32,6 +32,7 @@ export function FlowAtmosphere({ cover, palette, revealWallpaper, paused }: {
         '--flow-near': palette.near, '--flow-far': palette.far, '--flow-dusk': palette.dusk,
       } as CSSProperties : undefined;
       return <div className="flow-fog" key={id}
+        data-seed={id === 0 ? '' : undefined}
         data-current={index === layers.length - 1 ? '' : undefined}
         data-wallpaper={!palette && revealWallpaper ? '' : undefined}
         data-cover-field={palette ? '' : undefined} style={style}><span /></div>;
