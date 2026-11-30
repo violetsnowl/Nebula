@@ -113,6 +113,7 @@ pnpm qa:playback-live # 默认 108 条公开跨平台挑战样本联网统计
 - 联网统计：`pnpm qa:playback-live --samples=scripts/fixtures/public-playlists.json`（100 首公开榜单）；`public-benchmark.json` 为 108 首跨平台挑战集。输出默认在仓库外；切勿提交私人账号的歌曲列表或原始凭据。
 - 原生媒体：先 build，再 `pnpm qa:media`；可传 `--baseline=../baseline-ui` 比较归档源码。固定本地 WAV 与延时，输出媒体事件间隔和舞台帧时间，不宣称声卡实际延迟。
 - 原生桌面：`pnpm qa:electron` 使用仓库外隔离 userData、隐藏窗口与合成 WAV，不碰原账号文件。
+- 桌面性能：先 `pnpm build:desktop`，再 `pnpm qa:perf --profile=<资料来源> --out=<证据目录> --width=1440 --height=900`。每次启动重新复制资料，保留 Apple 分区，清除副本 Spotify 凭据，替换 WE 服务并拦截壁纸 IPC。封面、媒体、推荐及歌词使用固定本地样本。尺寸是 CSS 像素，刷新率默认读取窗口所在屏幕，可用 `--hz` 指定。前台采样保持测试窗口置顶、居中、可绘制，最小化用例单独恢复 Electron 默认节流并关闭 Playwright 的焦点模拟（用到进程内接口，升级 playwright-core 后要复验）。含约 1 秒帧间隔的区间记为采样无效（`pass: null`，原始数据保留）。跑测试时别操作电脑，也别同时构建或跑 QA；脚本退出码不代表性能合格，以 `cases` 内的结果为准。输出 `results.json`、短段 `.trace.json.gz` 和 JPEG，默认 QA 不调用。`--groups=stage,flow` 可做短场景前后对照，`--groups=soak` 顺序执行暂停与播放各一小时（各预热 10 分钟）。临时资料和其父目录退出后删除。完整参数见 `pnpm qa:perf --help`。
 - 界面播放回归：`pnpm qa:ui-playback`（已纳入 qa）以真实 React/Chrome 运行生产组件，覆盖歌词中段切歌的旧下标竞态、加载/缓冲按钮意图和QQ过期提示，不依赖在线演示音频。
 - 有效期真实对照：`pnpm qa:valid-source --baseline=dist-main/round1.cjs`，真实等待125秒后暂停续播和拖动；冻结后端必须由41c1404构建，未传baseline时只测当前版。
 - QQ会话诊断：`pnpm qa:qq-session --profile=../qq-copy --samples=../qq-samples.json --out=../qq-session.json`。只读取仓库外凭据副本；样本可选，默认最多10首QQ曲目、各三档。仅输出字段存在性、接口码、会员/登录状态、可播统计；缺凭据明确未运行，不当通过。自动续期评估见整修报告§13.5。
