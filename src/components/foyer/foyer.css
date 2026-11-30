@@ -8,6 +8,8 @@
 .foyer-field[data-phase='leaving'] { opacity: 0; transition-delay: 200ms; }
 @starting-style { .foyer-field .flow-fog[data-seed][data-cover-field] { opacity: 1; } }
 
+.app[data-foyer] { --foyer-exit-duration: 240ms; }
+
 .foyer {
   position: absolute;
   inset: 0;
@@ -16,7 +18,7 @@
   place-items: center;
   padding: 0 28px 46px;
   pointer-events: none;
-  transition: opacity 240ms ease-out;
+  transition: opacity var(--foyer-exit-duration) ease-out;
   color: var(--fg);
 }
 .foyer::before {
@@ -88,8 +90,12 @@
 .app[data-foyer] :is(.empty-nebula, .lyrics-intro) { visibility: hidden; pointer-events: none; }
 .app[data-foyer='leaving'] .foyer { opacity: 0; }
 .app[data-foyer='leaving']:not([data-flow]) .stage-3d { animation: foyer-arrive 380ms ease-out 160ms both; }
-.app[data-foyer='leaving'][data-flow] .flow-stage { animation: foyer-arrive 420ms ease-out both; }
+.app[data-foyer='leaving'][data-flow] .flow-stage { animation: foyer-flow-arrive 220ms ease-out var(--foyer-exit-duration) both; }
 @keyframes foyer-arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes foyer-flow-arrive {
+  from { opacity: 0; visibility: hidden; }
+  to { opacity: 1; visibility: visible; }
+}
 @media (prefers-reduced-motion: reduce) {
   .foyer-field, .foyer-field[data-phase='leaving'], .foyer, .foyer button { transition: none; }
   .app[data-foyer='leaving']:not([data-flow]) .stage-3d,
