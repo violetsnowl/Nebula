@@ -26,7 +26,10 @@ export function FlowAtmosphere({ cover, palette, revealWallpaper, paused }: {
   }, [layers]);
 
   const showsWallpaper = revealWallpaper && !layers.at(-1)?.palette;
-  return <div className="flow-atmosphere" aria-hidden="true" data-rest={paused ? '' : undefined} data-reveal-wallpaper={showsWallpaper ? '' : undefined}>
+  // 旧色雾收回时，新色雾可能仍在淡入。用实色挡住底图，保留星流的壁纸回退。
+  const backing = layers[0]?.palette?.dusk ?? (revealWallpaper ? undefined : 'var(--flow-default-dusk)');
+  return <div className="flow-atmosphere" aria-hidden="true" data-rest={paused ? '' : undefined}
+    data-reveal-wallpaper={showsWallpaper ? '' : undefined} style={{ backgroundColor: showsWallpaper ? undefined : backing }}>
     {layers.map(({ id, palette }, index) => {
       const style = palette ? {
         '--flow-near': palette.near, '--flow-far': palette.far, '--flow-dusk': palette.dusk,

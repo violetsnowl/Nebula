@@ -47,12 +47,12 @@
   --flow-center: 43%;
   color: var(--fg); overflow: hidden; outline: none;
 }
-.flow-atmosphere { position: absolute; inset: 0; pointer-events: none; }
+.flow-atmosphere { position: absolute; inset: 0; pointer-events: none; --flow-default-dusk: rgb(9 13 27); }
 .flow-fog {
   position: absolute; inset: 0; overflow: hidden; opacity: 1;
   --flow-near: rgb(0 99 85);
   --flow-far: rgb(111 37 87);
-  --flow-dusk: rgb(9 13 27);
+  --flow-dusk: var(--flow-default-dusk);
   background: var(--flow-dusk);
   transition: opacity 780ms cubic-bezier(.28,.08,.24,1);
 }
