@@ -232,6 +232,26 @@ export class CoverTextures {
     return { layers: LAYERS - this.free.length, ready, queued: this.uploads.length + this.loading.length };
   }
 
+  /** 切歌复用纹理数组：取消旧歌未开始的排队、释放待上传队列并回退未落盘状态、重置 LRU 帧号基准。 */
+  resetForSong(): void {
+    for (const u of this.loading) {
+      const e = this.map.get(u);
+      if (e && e.big === 1) e.big = 0;
+    }
+    this.loading.length = 0;
+    for (const u of this.uploads) {
+      u.bmp.close();
+      const e = this.map.get(u.url);
+      if (e && e.q < u.q) {
+        if (u.q === 2 && e.big === 2) e.big = 0;
+        if (u.q === 1 && e.th === 2) e.th = 0;
+      }
+    }
+    this.uploads.length = 0;
+    // 新歌 frameNo 从 0 重新计数：把旧歌的 used 归位到 -10，确保 allocLayer(frame) 的 `e.used < frame - 2` 立即生效
+    for (const e of this.map.values()) e.used = -10;
+  }
+
   dispose(): void {
     this.dead = true;
     for (const u of this.uploads) u.bmp.close();

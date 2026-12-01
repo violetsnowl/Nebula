@@ -6,6 +6,30 @@
 
 ---
 
+## #364 — 2026-12-01 — 穿行切歌复用 WebGL2 资源
+
+- 目标：消除穿行模式切歌重建 WebGL2 上下文（重新编译着色器、重 alloc 128 层 2D TextureArray、重申请 4096×3150 字形图集与离屏画布）导致的 `GetShaderiv` 与 `CommandBufferHelper::Finish` 同步阻塞；并复测 `travel-exit` 定位根因。默认观感、飞字交接与交互零变化。
+- 改动：
+  - `src/components/travel/coverTex.ts`：新增 `resetForSong()`——切歌时取消 `loading` 队列并把 `big === 1` 退回 `0`；遍历 `uploads` 关闭未消费的 `ImageBitmap` 并按 `e.q < u.q` 回退 `big/th` 的 `2 → 0` 状态，同时把全部缓存条目 `used` 置为 `-10`，保留 128 层纹理数组待新歌从 `frame = 1` 起立即可淘汰复用。
+  - `src/components/travel/glyphAtlas.ts`：新增 `reset()`——清空 `used` 占用表、复位 `dirty` 与 `timing`，保留已建好的 4096×3150 R8 纹理、离屏画布与 `widths` 测量缓存；彻底切离穿行舞台或卸载时仍由 `release()` 完整释放。
+  - `src/components/TravelSpace.tsx`：将 `gl`、`renderer`、`covers`、`atlas`、`onLost` 收拢到跨歌持久的 `glPoolRef` 与 `disposeGlPool()` 统一生命周期，切歌清理仅跑 `dropLine` 与 `!pool.lost` 下的 `covers.resetForSong()` + `atlas.reset()`；新增 `syncCanvasSize()` 避免画布同尺寸重复赋值清屏；舞台退出穿行或组件卸载时完整释放 WebGL 资源，切回时重走初始化（不与漫游星云共享 GL 上下文，零耦合）。
+- 数据（改前 `#363` → 改后 `#364`；外接屏 2560×1440 240 Hz、窗口 1440×900，A B B A 交替）：
+  - `travel-switch`（每版 20 段，5496 vs 5720 帧）：P95 **12.5 → 8.3 ms**，≥25 ms 帧 **1.219% → 0.629%**，超过两个周期 `6.477% → 4.301%`；≥50 ms 窗口从 **`4/20` 降至 `3/20`**（改后 `seg 0: 116.7 ms`、`seg 5: 54.2 ms`、`seg 10: 116.6 ms`，集中在每轮首切；按 ABBA 门限 ≤1 仍未达标）。
+  - `travel-switch` 单段 trace（每版 2 段）：`GLES2Implementation::GetShaderiv` **8 次（20.4 / 24.9 ms）→ 0 次（0 ms）**；`CommandBufferHelper::Finish` **19 / 16 次（28.1 / 30.8 ms）→ 4 / 2 次（4.3 / 4.7 ms）**；主线程 `FunctionCall max` **27.1 / 31.1 → 10.7 / 10.8 ms**；≥25 ms 主线程长任务 `[27.3] / [31.3]` → **`[]`**；`Decode Image` 92 → 89 次（112.3/110.9 → 107.0/107.4 ms）。
+  - `pnpm qa:perf --groups=lyrics --hz=240`（7 项）：`lyrics-roam` / `lyrics-listen-space` / `lyrics-switch` / `travel-enter` / `travel-playing`（P95 4.3–8.4 ms）与 **`travel-switch`**（2851 帧，P95 **8.3 ms**，≥25 ms `0.491%`，两周期 `4.595%`）全部 **通过**；`travel-exit`（123 帧，P95 16.6 ms，两周期 19.512%）**未通过**。
+  - `travel-exit`（本步未改动；ABBA 每版 12 段 = 6 往返 × 2）：改前与改后均为 **`12/12` 窗含 ≥50 ms**（`max 145.8 ms`）。4 段 trace 一致显示主线程每次都会阻塞在 `WaitForCommitCompletion`（`113.3–134.2 ms`），同时触发 `101–103` 次 `GpuImageDecodeCache::DecodeImage`（总 `785.9–809.5 ms`）。
+- 等价与无头验证：
+  - SwiftShader 无头 WebGL2 单元验证（`travel-pool-headless.cjs`，覆盖 `resetForSong()` 128 层淘汰 / `uploads` 清理与回退 / `GlyphAtlas.reset()`）：通过。
+  - 真机四项等价对照（`cmp-travel-d6hx3v`，`base` vs `next`，零控制台异常/WebGL 警告）：
+    1. 穿行连续切歌 10 首：`gl: true`、`queued: 0`、`cache.layers 128/128`，结尾歌词与状态一致，`travel-switch-{base,next}.png` 抽样像素均差 `0.15`。
+    2. 漫游 ↔ 穿行双向一镜到底：`roamOut` 10 字误差 ≤`0.06 px`、`roamIn` 11 字 ≤`0.02 px`，`.tv-fly-host` 均归 `0`。
+    3. 穿行 ↔ 听音空间双向飞字（切歌前后各一轮）：`inN: 10, inOff: 0, err ≤ 0.01 px`、`outN: 10, err ≤ 0.02 px`，`.tv-fly-host` 与 `.lp-lsfly` 零残留。
+    4. 切离穿行模式（`漫游歌词`）再切回：`travelDom: false` → `backProbe.gl: true, cache: { layers: 78, ready: 78, queued: 0 }`，`travel-reenter-{base,next}.png` 像素均差 `0.51`。
+- 隔离与构建：`pnpm build`、`pnpm qa`（0 错误）、`pnpm build:desktop` 全部通过；临时资料目录与 `%TEMP%\nebula-perf-*` 清理归零，`wallpaperStub === 2`；仓库外对照脚本与产物留存 `work\perf\`。
+- 遗留与后续：`travel-exit` 本步未改动（仍为 `12/12`），根因为 `travel-stage.css` 稳态穿行对 `.stage-3d` 设 `visibility: hidden` 导致卡片 GPU 解码缓存失效、退入听音空间首帧重解码百余张封面；及 ABBA `travel-switch` 首轮首切偶发 `≥50 ms` 尖峰，留待下一份专治简报处理。
+
+---
+
 ## #363 — 2026-12-01 — 聆听交接变量改为不继承直写消费节点
 
 - 目标：消除漫游 / 聆听交接期（散开 / 沉降 / 退潮 / 版面）每帧向 `.app` 写 `--lk`/`--lo`/`--ls` 与向 `:root` 写 `--sdep`/`--sopen` 引发的 1600+ 节点整页样式重算，把 `stage-part` 拉回 P95 ≤ 17.5 ms、≥25 ms < 2% 合格线，默认观感与交互零变化。

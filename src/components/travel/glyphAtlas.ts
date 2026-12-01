@@ -192,6 +192,13 @@ export class GlyphAtlas {
     for (const h of g.halves) this.used[h] = false;
   }
 
+  /** 切歌复用字形贴图与量字缓存：归还所有横带槽位，不销毁纹理和离屏画布。 */
+  reset(): void {
+    this.used.fill(false);
+    this.dirty = false;
+    this.timing.length = 0;
+  }
+
   /** 这一帧有新画的字：重算一次 mipmap（远处的小字、发光与暗晕都靠它） */
   flush(): void {
     if (!this.dirty) return;

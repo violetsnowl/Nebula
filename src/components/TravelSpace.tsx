@@ -149,6 +149,16 @@ interface Geo {
 
 type ProbeLine = { i: number; text: string; x: number; y: number; w: number; h: number; op: number; state: string; done: boolean; kind: string; move: string };
 
+interface GlPool {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  renderer: Renderer;
+  covers: CoverTextures;
+  atlas: GlyphAtlas;
+  lost: boolean;
+  onLost: (e: Event) => void;
+}
+
 export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, cards, onNotice, onFail }: Props) {
   const lab = useSpaceLab();
   const active = lab.stageMode === 'travel';
@@ -178,6 +188,18 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const flyHostRef = useRef<HTMLDivElement>(null);
+  const glPoolRef = useRef<GlPool | null>(null);
+  const disposeGlPool = () => {
+    const p = glPoolRef.current;
+    if (!p) return;
+    glPoolRef.current = null;
+    p.canvas.removeEventListener('webglcontextlost', p.onLost);
+    if (!p.lost) {
+      p.renderer.dispose();
+      p.covers.dispose();
+      p.atlas.dispose();
+    }
+  };
 
   const model = useMemo(() => {
     const src = lines.filter(usable);
@@ -214,30 +236,51 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
     const root = rootRef.current;
     const canvas = canvasRef.current;
     if (!active || !root || !canvas) return;
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
-    if (!gl) {
-      failRef.current();
-      return;
+    let pool = glPoolRef.current;
+    if (pool && (pool.canvas !== canvas || pool.lost)) {
+      disposeGlPool();
+      pool = null;
     }
-    let renderer: Renderer;
-    let covers: CoverTextures;
-    let atlas: GlyphAtlas;
-    try {
-      renderer = new Renderer(gl);
-      covers = new CoverTextures(gl);
-      atlas = new GlyphAtlas(gl);
-    } catch (err) {
-      console.warn('[travel-space] WebGL 初始化失败，回到画布版本', err);
-      failRef.current();
-      return;
+    if (!pool) {
+      const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
+      if (!gl) {
+        failRef.current();
+        return;
+      }
+      let renderer: Renderer | null = null;
+      let covers: CoverTextures | null = null;
+      let atlas: GlyphAtlas | null = null;
+      try {
+        renderer = new Renderer(gl);
+        covers = new CoverTextures(gl);
+        atlas = new GlyphAtlas(gl);
+      } catch (err) {
+        renderer?.dispose();
+        covers?.dispose();
+        atlas?.dispose();
+        console.warn('[travel-space] WebGL 初始化失败，回到画布版本', err);
+        failRef.current();
+        return;
+      }
+      const created: GlPool = {
+        canvas,
+        gl,
+        renderer,
+        covers,
+        atlas,
+        lost: false,
+        onLost: (e: Event) => {
+          e.preventDefault();
+          created.lost = true;
+          disposeGlPool();
+          failRef.current();
+        },
+      };
+      canvas.addEventListener('webglcontextlost', created.onLost);
+      glPoolRef.current = created;
+      pool = created;
     }
-    let lost = false;
-    const onLost = (e: Event) => {
-      e.preventDefault();
-      lost = true;
-      failRef.current();
-    };
-    canvas.addEventListener('webglcontextlost', onLost);
+    const { renderer, covers, atlas } = pool;
 
     const { els, shape, shapeLines } = model;
     const showTr = listen.translation;
@@ -279,12 +322,17 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
       return { fs: clamp(fs, FS_MIN, FS_MAX), split: 0 };
     };
     // —— 初始尺寸与路线 / 槽位 / 隧道壁（拖曳期间不清空画布；松手防抖 220ms 后再按 >15% 重排路线，零闪烁） ——
+    const syncCanvasSize = (w: number, h: number, scale: number) => {
+      const cw = Math.max(1, Math.round(w * scale));
+      const ch = Math.max(1, Math.round(h * scale));
+      if (canvas.width !== cw) canvas.width = cw;
+      if (canvas.height !== ch) canvas.height = ch;
+    };
     const initRect = root.getBoundingClientRect();
     vw = initRect.width || window.innerWidth;
     vh = initRect.height || window.innerHeight;
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(vw * dpr));
-    canvas.height = Math.max(1, Math.round(vh * dpr));
+    syncCanvasSize(vw, vh, dpr);
     let pendingW = vw;
     let pendingH = vh;
     let pendingDpr = dpr;
@@ -323,8 +371,7 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
       vw = pendingW;
       vh = pendingH;
       dpr = pendingDpr;
-      canvas.width = Math.max(1, Math.round(vw * dpr));
-      canvas.height = Math.max(1, Math.round(vh * dpr));
+      syncCanvasSize(vw, vh, dpr);
     };
     const commitResizeRebuild = () => {
       rebuildTimer = null;
@@ -1671,7 +1718,7 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (lost) return;
+      if (pool.lost) return;
       const dt = clamp((now - last) / 1000, 0.001, 0.05);
       last = now;
       const playing = playingRef.current;
@@ -1762,8 +1809,7 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
         const b = root.getBoundingClientRect();
         vw = b.width || window.innerWidth;
         vh = b.height || window.innerHeight;
-        canvas.width = Math.max(1, Math.round(vw * dpr));
-        canvas.height = Math.max(1, Math.round(vh * dpr));
+        syncCanvasSize(vw, vh, dpr);
       }
       const cx = vw / 2;
       const cy = vh * 0.47;
@@ -2431,20 +2477,23 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
       cancelAnimationFrame(raf);
       ro.disconnect();
       if (rebuildTimer !== null) clearTimeout(rebuildTimer);
-      canvas.removeEventListener('webglcontextlost', onLost);
       endMorph();
       endLsFly();
       for (const d of [...doms.values()]) dropLine(d);
       root.style.opacity = '0';
       if (w.__nebulaTravel) delete w.__nebulaTravel;
-      if (!lost) {
-        renderer.dispose();
-        covers.dispose();
-        atlas.dispose();
+      if (!pool.lost) {
+        covers.resetForSong();
+        atlas.reset();
       }
     };
     // song 只取色相，换歌时 songKey 一起变
   }, [active, model, tracks, songKey, listen.font, listen.translation, weight, typo.f, typo.ls]);
+
+  useEffect(() => {
+    if (!active) disposeGlPool();
+  }, [active]);
+  useEffect(() => () => disposeGlPool(), []);
 
   if (!active) return null;
   const vars = {
