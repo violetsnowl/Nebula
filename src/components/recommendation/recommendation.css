@@ -89,8 +89,9 @@
 .flow-orbit[data-ready] img { opacity: 1; }
 .flow-signal {
   width: var(--river-dot, 4px); aspect-ratio: 1; border-radius: 50%; pointer-events: none;
-  background: color-mix(in srgb, var(--fg) 82%, var(--acc)); opacity: var(--river-air, 0);
-  transition: scale 160ms ease-out, filter 160ms ease-out;
+  background: color-mix(in srgb, var(--fg) 82%, var(--acc-l)); opacity: var(--river-air, 0);
+  transition: scale 160ms ease-out, filter 160ms ease-out, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 .flow-orbit[data-ready] .flow-signal { opacity: calc(var(--river-air) * (1 - var(--river-detail))); }
 .flow-orbit[data-past] .flow-signal { opacity: 0; }
@@ -98,7 +99,7 @@
 .river-probe { width: 10px; height: 18px; pointer-events: none; outline: none; }
 .river-probe[data-hint] { pointer-events: auto; }
 .river-probe .flow-signal { left: 50%; top: 50%; }
-.flow-depth:not([data-moving]) .flow-signal { transition-property: opacity, scale, filter; }
+.flow-depth:not([data-moving]) .flow-signal { transition: opacity 160ms ease-out, scale 160ms ease-out, filter 160ms ease-out, --acc-l 1.4s ease; }
 .river-probe[data-hint] .flow-signal { animation: river-arrive 260ms ease-out; }
 .flow-depth[data-moving] .river-probe { pointer-events: none; }
 .flow-track-name {
@@ -131,7 +132,9 @@
 .flow-entry.is-primary { color: var(--fg-row); font-weight: 650; }
 .flow-entry.is-primary:hover { color: var(--fg); }
 @media (max-height: 540px) { .flow-stage { --flow-center: 42%; --flow-size: min(31vh,35vw); } }
-@media (prefers-reduced-motion: reduce) { .flow-orbit img, .flow-signal { transition: none; } .river-probe .flow-signal { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .flow-orbit img, .flow-signal { transition: none; }
+  /* 减弱动效时换色照旧过渡 */
+  .flow-signal, .flow-depth:not([data-moving]) .flow-signal { transition: --acc-l 1.4s ease; } .river-probe .flow-signal { animation: none; } }
 .flow-cover-hit { position: absolute; left: calc(50% - var(--flow-size) / 2); top: calc(var(--flow-center) - var(--flow-size) / 2); width: var(--flow-size); aspect-ratio: 1; }
 .tonight { position: absolute; top: max(46px, 6vh); right: max(28px, 4vw); width: clamp(178px, 19vw, 254px); color: var(--fg-row); }
 .tonight-heading, .tonight-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

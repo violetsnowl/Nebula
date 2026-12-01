@@ -3,7 +3,7 @@
 
 .lyric-page {
   /* 纸面的不透明版：描边字用它盖掉笔画交叠的内线 */
-  --lp-paper: color-mix(in srgb, var(--ebase, rgb(12 13 18)) 42%, rgb(6 7 10));
+  --lp-paper: color-mix(in srgb, var(--ebase-l, rgb(12 13 18)) 42%, rgb(6 7 10));
   /* 印色：封面强调色压到六成亮（--acc 本身偏浅，大面积铺开会发白） */
   --lp-press: hsl(from var(--lp-acc) h s 60%);
 }
@@ -49,7 +49,9 @@
   top: -1200px;
   width: 4000px;
   height: 3300px;
-  background: oklch(from var(--e2) 0.3 min(c * 0.65, 0.085) h);
+  background: oklch(from var(--e2-l) 0.3 min(c * 0.65, 0.085) h);
+  --e2-l: var(--e2);
+  transition: --e2-l 1.4s ease;
 }
 
 .lp-slab-in::before {

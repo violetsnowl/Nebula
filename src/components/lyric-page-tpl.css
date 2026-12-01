@@ -3,7 +3,10 @@
    颜色仍然只取封面：装饰用环境强调色 --acc（没有时退到歌词主色）。 */
 
 .lyric-page {
-  --lp-acc: var(--acc, var(--lc-a));
+  --lp-acc: var(--acc-l, var(--lc-a));
+  --acc-l: var(--acc);
+  --ebase-l: var(--ebase);
+  transition: --acc-l 1.4s ease, --ebase-l 1.4s ease;
 }
 
 /* 细线（书脊的连线、满版齐行的栏线、脚注线） */

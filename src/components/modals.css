@@ -496,7 +496,9 @@
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: var(--acc);
+  background: var(--acc-l);
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .mdl-song {

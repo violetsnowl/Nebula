@@ -47,9 +47,11 @@
 .lp-paper {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--ebase, rgb(12 13 18)) 42%, rgb(6 7 10));
+  background: color-mix(in srgb, var(--ebase-l, rgb(12 13 18)) 42%, rgb(6 7 10));
   opacity: 0.9;
   pointer-events: none;
+  --ebase-l: var(--ebase);
+  transition: --ebase-l 1.4s ease;
 }
 
 /* 纸面颗粒（样张 M）：一层很淡的灰度噪点，像印刷纸面；跟着整个版面一起随交接淡入 */

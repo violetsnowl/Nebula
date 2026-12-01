@@ -317,7 +317,8 @@
   border-radius: 12px;
   cursor: pointer;
   background: rgba(255, 255, 255, 0.16);
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .sd-panel .tg i {
@@ -332,7 +333,7 @@
 }
 
 .sd-panel .tg[aria-checked='true'] {
-  background: var(--acc);
+  background: var(--acc-l);
 }
 
 .sd-panel .tg[aria-checked='true'] i {
@@ -362,8 +363,10 @@
   height: 16px;
   margin: 0;
   cursor: pointer;
-  background: linear-gradient(90deg, var(--acc) 0 var(--p, 0%), rgba(255, 255, 255, 0.14) var(--p, 0%) 100%) center /
+  background: linear-gradient(90deg, var(--acc-l) 0 var(--p, 0%), rgba(255, 255, 255, 0.14) var(--p, 0%) 100%) center /
     100% 2px no-repeat;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .rng::-webkit-slider-thumb {

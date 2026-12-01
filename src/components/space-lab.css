@@ -135,7 +135,8 @@
   height: 17px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.18);
-  transition: background-color 0.25s ease;
+  transition: background-color 0.25s ease, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 .space-lab .sl-tg i::after {
   content: '';
@@ -149,7 +150,7 @@
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .space-lab .sl-tg[aria-pressed='true'] i {
-  background: var(--acc, rgba(140, 170, 255, 0.9));
+  background: var(--acc-l, rgba(140, 170, 255, 0.9));
 }
 .space-lab .sl-tg[aria-pressed='true'] i::after {
   transform: translateX(13px);
@@ -184,5 +185,9 @@
   .space-lab *,
   .space-lab *::after {
     transition: none !important;
+  }
+  /* 减弱动效时换色照旧过渡 */
+  .space-lab .sl-tg i {
+    transition: --acc-l 1.4s ease !important;
   }
 }

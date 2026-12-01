@@ -68,7 +68,9 @@
   font-size: 11px;
   font-weight: 600;
   color: #0b0c10;
-  background: var(--acc);
+  background: var(--acc-l);
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .rp-av img {
@@ -141,8 +143,11 @@
   line-height: 1;
   /* 没有平台头像时的占位（审查第 21 条）：封面环境色渐变 + 白色衬线首字；有头像时 img 盖在上面 */
   color: #fff;
-  background: linear-gradient(135deg, var(--e1), var(--e2));
+  background: linear-gradient(135deg, var(--e1-l), var(--e2-l));
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+  --e1-l: var(--e1);
+  --e2-l: var(--e2);
+  transition: --e1-l 1.4s ease, --e2-l 1.4s ease;
 }
 
 .sd-panel .rp-acct-av img {
@@ -399,15 +404,20 @@
   height: 104px;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--ebase);
+  background: var(--ebase-l);
+  --ebase-l: var(--ebase);
+  transition: --ebase-l 1.4s ease;
 }
 
 .sd-panel .rp-preview .rp-pb {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(70% 90% at 20% 20%, color-mix(in srgb, var(--e1) 70%, transparent), transparent 70%),
-    radial-gradient(60% 80% at 85% 70%, color-mix(in srgb, var(--e2) 60%, transparent), transparent 70%);
+    radial-gradient(70% 90% at 20% 20%, color-mix(in srgb, var(--e1-l) 70%, transparent), transparent 70%),
+    radial-gradient(60% 80% at 85% 70%, color-mix(in srgb, var(--e2-l) 60%, transparent), transparent 70%);
+  --e1-l: var(--e1);
+  --e2-l: var(--e2);
+  transition: --e1-l 1.4s ease, --e2-l 1.4s ease;
 }
 
 .sd-panel .rp-preview .rp-pv {
@@ -550,9 +560,10 @@
   border-radius: 12px;
   overflow: hidden;
   isolation: isolate;
-  background: var(--ebase);
+  background: var(--ebase-l);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  transition: box-shadow 0.16s ease;
+  transition: box-shadow 0.16s ease, --ebase-l 1.4s ease;
+  --ebase-l: var(--ebase);
 }
 
 .sd-panel .rp-tile .rp-name {
@@ -601,9 +612,13 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(70% 90% at 15% 15%, color-mix(in srgb, var(--e1) 75%, transparent), transparent 70%),
-    radial-gradient(60% 80% at 90% 60%, color-mix(in srgb, var(--e2) 65%, transparent), transparent 70%),
-    radial-gradient(60% 70% at 40% 120%, color-mix(in srgb, var(--e3) 60%, transparent), transparent 70%);
+    radial-gradient(70% 90% at 15% 15%, color-mix(in srgb, var(--e1-l) 75%, transparent), transparent 70%),
+    radial-gradient(60% 80% at 90% 60%, color-mix(in srgb, var(--e2-l) 65%, transparent), transparent 70%),
+    radial-gradient(60% 70% at 40% 120%, color-mix(in srgb, var(--e3-l) 60%, transparent), transparent 70%);
+  --e1-l: var(--e1);
+  --e2-l: var(--e2);
+  --e3-l: var(--e3);
+  transition: --e1-l 1.4s ease, --e2-l 1.4s ease, --e3-l 1.4s ease;
 }
 
 .sd-panel .rp-ghost {
@@ -738,6 +753,10 @@
   .sd-panel .rp-swatch {
     transition: none !important;
   }
+  /* 减弱动效时换色照旧过渡 */
+  .sd-panel .rp-tile .rp-art {
+    transition: --ebase-l 1.4s ease !important;
+  }
   .sd-panel .rp-preview .rp-line,
   .sd-panel .rp-preview .rp-next {
     animation: none;
@@ -751,7 +770,9 @@
   height: 150px;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--ebase);
+  background: var(--ebase-l);
+  --ebase-l: var(--ebase);
+  transition: --ebase-l 1.4s ease;
 }
 .sd-panel .lsp-prev-bg {
   position: absolute;
@@ -816,16 +837,18 @@
   bottom: 0;
   height: 2px;
   border-radius: 1px;
-  background: var(--acc);
+  background: var(--acc-l);
   width: var(--uw, 0px);
   translate: var(--ux, 0px) 0;
   opacity: 0;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 .sd-panel .pv-head.is-placed .pv-ul {
   opacity: 1;
   transition:
     translate 0.32s var(--ease-jelly),
-    width 0.32s var(--ease-jelly);
+    width 0.32s var(--ease-jelly), --acc-l 1.4s ease;
 }
 .sd-panel .pv-head .pv-live {
   margin-left: auto;
@@ -1145,8 +1168,10 @@
 .sd-panel .st-page .pg-paper {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--ebase, rgb(12 13 18)) 42%, rgb(6 7 10));
+  background: color-mix(in srgb, var(--ebase-l, rgb(12 13 18)) 42%, rgb(6 7 10));
   opacity: 0.9;
+  --ebase-l: var(--ebase);
+  transition: --ebase-l 1.4s ease;
 }
 .sd-panel .st-page .pg-no {
   position: absolute;
@@ -1164,8 +1189,10 @@
   width: 48%;
   height: 11px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--acc, #e8e6e1) 78%, #fff);
+  background: color-mix(in srgb, var(--acc-l, #e8e6e1) 78%, #fff);
   opacity: 0.86;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 .sd-panel .st-page .pg-l1,
 .sd-panel .st-page .pg-l2 {
@@ -1204,7 +1231,10 @@
 .sd-panel .st-travel .t3 { left: 11%; top: 15%; width: 15px; height: 15px; opacity: 0.62; background: #e8e6e1; }
 .sd-panel .st-travel .t4 { left: 74%; top: 14%; width: 16px; height: 16px; opacity: 0.64; background: #c94a6d; }
 .sd-panel .st-travel .t5 { left: 8%; top: 56%; width: 18px; height: 18px; opacity: 0.72; background: #f0d6a8; }
-.sd-panel .st-travel .t6 { left: 73%; top: 58%; width: 18px; height: 18px; opacity: 0.72; background: color-mix(in srgb, var(--e1, #b8a390) 80%, #fff); }
+.sd-panel .st-travel .t6 { left: 73%; top: 58%; width: 18px; height: 18px; opacity: 0.72; background: color-mix(in srgb, var(--e1-l, #b8a390) 80%, #fff);
+  --e1-l: var(--e1);
+  transition: --e1-l 1.4s ease;
+}
 .sd-panel .st-travel .tv-far,
 .sd-panel .st-travel .tv-near {
   position: absolute;
@@ -1414,5 +1444,16 @@
   .sd-panel .dimmable {
     animation: none !important;
     transition: none !important;
+  }
+  /* 减弱动效时换色照旧过渡 */
+  .sd-panel .pv-head .pv-ul,
+  .sd-panel .st-page .pg-blk {
+    transition: --acc-l 1.4s ease !important;
+  }
+  .sd-panel .st-page .pg-paper {
+    transition: --ebase-l 1.4s ease !important;
+  }
+  .sd-panel .st-travel .t6 {
+    transition: --e1-l 1.4s ease !important;
   }
 }

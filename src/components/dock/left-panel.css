@@ -130,6 +130,8 @@
 
 .sd-panel .pl-row .lbl {
   color: var(--fg-row);
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .pl-row:hover .lbl {
@@ -171,17 +173,21 @@
   bottom: 14px;
   width: 2px;
   border-radius: 2px;
-  background: var(--acc);
+  background: var(--acc-l);
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .pl-row.is-cur .lbl {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 .sd-panel .now {
   font-size: 11px;
-  color: var(--acc);
+  color: var(--acc-l);
   white-space: nowrap;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 /* 正在获取某平台的歌单：弱文字，不可点 */
@@ -405,6 +411,10 @@
   .sd-panel .merge-entry-ic {
     transition: none;
   }
+  /* 减弱动效时换色照旧过渡 */
+  .sd-panel .merge-entry-ic {
+    transition: --acc-l 1.4s ease;
+  }
 }
 
 /* 歌曲行：歌单可能上千首，离屏的行不参与布局和绘制 */
@@ -441,6 +451,8 @@
   color: var(--fg-3s);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .song .cv {
@@ -462,6 +474,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .song .t small {
@@ -485,12 +499,14 @@
   bottom: 12px;
   width: 2px;
   border-radius: 2px;
-  background: var(--acc);
+  background: var(--acc-l);
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 .sd-panel .song.is-cur .t b,
 .sd-panel .song.is-cur .idx {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 /* ---------- 导入 ---------- */
@@ -555,10 +571,11 @@
   display: grid;
   place-items: center;
   background: rgba(255, 255, 255, 0.08);
-  color: var(--acc);
+  color: var(--acc-l);
   transition:
     background 0.14s ease,
-    transform 0.18s var(--ease-std);
+    transform 0.18s var(--ease-std), --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .sd-panel .merge-entry-ic svg {
@@ -701,8 +718,13 @@
   margin-top: 10px;
 }
 
+.sd-panel .merge-quick-group small {
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
+}
+
 .sd-panel .merge-quick-group .is-active-sub {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 .sd-panel .merge-name-box {
@@ -753,7 +775,8 @@
   transition:
     border-color 0.12s ease,
     color 0.12s ease,
-    background 0.12s ease;
+    background 0.12s ease, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .sd-panel .pl-row:hover .merge-check {
@@ -762,8 +785,8 @@
 }
 
 .sd-panel .pl-row.is-picked .merge-check {
-  border-color: var(--acc);
-  background: var(--acc);
+  border-color: var(--acc-l);
+  background: var(--acc-l);
   color: #0b0c10;
 }
 

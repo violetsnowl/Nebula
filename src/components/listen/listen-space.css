@@ -61,9 +61,11 @@
   inset: 0;
   opacity: 0;
   background:
-    radial-gradient(42% 52% at 23% 42%, color-mix(in srgb, var(--e1) 46%, transparent), transparent 70%),
-    radial-gradient(50% 60% at 70% 50%, color-mix(in srgb, var(--e2) 20%, transparent), transparent 75%);
-  transition: opacity 0.8s var(--ease-std);
+    radial-gradient(42% 52% at 23% 42%, color-mix(in srgb, var(--e1-l) 46%, transparent), transparent 70%),
+    radial-gradient(50% 60% at 70% 50%, color-mix(in srgb, var(--e2-l) 20%, transparent), transparent 75%);
+  transition: opacity 0.8s var(--ease-std), --e1-l 1.4s ease, --e2-l 1.4s ease;
+  --e1-l: var(--e1);
+  --e2-l: var(--e2);
 }
 .ls-root.is-shown .ls-veil,
 .ls-root.is-shown .ls-light {
@@ -783,6 +785,10 @@
   .lp-pane {
     transition: none !important;
     animation: none !important;
+  }
+  /* 减弱动效时换色照旧过渡 */
+  .ls-light {
+    transition: --e1-l 1.4s ease, --e2-l 1.4s ease !important;
   }
   .ls-loading.is-on i {
     opacity: 0.65;

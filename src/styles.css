@@ -54,6 +54,15 @@ body {
 @property --acc { syntax: '<color>'; inherits: true; initial-value: rgb(201 207 219); }
 @property --tint-adapt { syntax: '<number>'; inherits: true; initial-value: 0; }
 
+/* 换色过渡挂在用色元素自己身上：根节点换歌时只瞬间换值，用色的元素用不继承的本地别名（--acc-l 等）接过来过渡 1.4s。
+   这样过渡期间只有这些元素逐帧重算，不再是整页。别名要声明在平时就在的元素上（别只写在 .is-current 这类状态规则里，
+   否则状态一切换就从初值渐变过来）；元素原有的 transition 以及覆盖它的规则里要带上别名。新增用色处照此写。 */
+@property --e1-l { syntax: '<color>'; inherits: false; initial-value: rgb(120 124 133); }
+@property --e2-l { syntax: '<color>'; inherits: false; initial-value: rgb(96 99 107); }
+@property --e3-l { syntax: '<color>'; inherits: false; initial-value: rgb(77 80 86); }
+@property --ebase-l { syntax: '<color>'; inherits: false; initial-value: rgb(6 7 8); }
+@property --acc-l { syntax: '<color>'; inherits: false; initial-value: rgb(201 207 219); }
+
 :root {
   /* 文字（§5.1） */
   --fg: #eceef1;
@@ -83,14 +92,8 @@ body {
   --g3-rim: 0.55;
   --g3-sat: 1.6;
   --g3-spec: 1;
-  /* 换歌时环境换色 1.4s，亮背景自适应加深 0.8s */
-  transition:
-    --e1 1.4s ease,
-    --e2 1.4s ease,
-    --e3 1.4s ease,
-    --ebase 1.4s ease,
-    --acc 1.4s ease,
-    --tint-adapt 0.8s ease;
+  /* 亮背景自适应加深 0.8s（换歌时环境换色 1.4s 挂在用色元素上，见上面的本地别名） */
+  transition: --tint-adapt 0.8s ease;
 }
 
 /* G1 主玻璃：中性压暗 + 散射 + 边缘折射（--glass-filter 由 GlassManager 写入）+ 内侧亮边。
@@ -261,7 +264,9 @@ body {
 
 /* 环境光背景（封面模式「环境光」）：底色 + 三团光 + 胶片颗粒 + 暗角，全部是渐变，不用 filter */
 .bg-env {
-  background: var(--ebase);
+  background: var(--ebase-l);
+  --ebase-l: var(--ebase);
+  transition: --ebase-l 1.4s ease;
 }
 
 .bg-env .env-blob {
@@ -275,22 +280,28 @@ body {
 .bg-env .env-blob.b1 {
   left: -14%;
   top: -30%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--e1) 72%, transparent), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--e1-l) 72%, transparent), transparent);
   animation: env-drift-a 34s ease-in-out infinite alternate;
+  --e1-l: var(--e1);
+  transition: --e1-l 1.4s ease;
 }
 
 .bg-env .env-blob.b2 {
   right: -18%;
   top: 10%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--e2) 60%, transparent), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--e2-l) 60%, transparent), transparent);
   animation: env-drift-b 41s ease-in-out infinite alternate;
+  --e2-l: var(--e2);
+  transition: --e2-l 1.4s ease;
 }
 
 .bg-env .env-blob.b3 {
   left: 20%;
   bottom: -55%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--e3) 52%, transparent), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--e3-l) 52%, transparent), transparent);
   animation: env-drift-c 47s ease-in-out infinite alternate;
+  --e3-l: var(--e3);
+  transition: --e3-l 1.4s ease;
 }
 
 @keyframes env-drift-a {
@@ -2055,6 +2066,11 @@ body {
 }
 
 .bp-ctrl {
+  --acc-l: var(--acc);
+  transition: color 0.18s var(--ease-std), --acc-l 1.4s ease;
+}
+
+.bp-ctrl {
   width: 34px;
   height: 34px;
   color: var(--fg-2);
@@ -2106,7 +2122,7 @@ body {
 }
 
 .bp-ctrl.is-active {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 .bp-play {
@@ -2219,9 +2235,11 @@ body {
   bottom: 0;
   width: 100%;
   border-radius: inherit;
-  background: var(--acc);
+  background: var(--acc-l);
   transform: translate3d(-100%, 0, 0);
   will-change: transform;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 /* 时间点气泡：跟随指针，显示该位置的时间 */
@@ -2380,9 +2398,10 @@ body {
   bottom: 0;
   width: calc(var(--v, 0) * 100%);
   border-radius: inherit;
-  background: var(--acc);
-  transition: width 0.16s var(--ease-std);
+  background: var(--acc-l);
+  transition: width 0.16s var(--ease-std), --acc-l 1.4s ease;
   animation: volFillIn 0.42s var(--ease-std) 0.04s backwards;
+  --acc-l: var(--acc);
 }
 
 /* 小白点：平时 8px，悬停滑杆 10px，调节中 12px；只有一层很淡的投影托住，不发光 */
@@ -2413,7 +2432,10 @@ body {
 }
 
 /* 拖动时填充与白点跟手，不追曲线 */
-.vol-pop.is-drag .vol-fill,
+.vol-pop.is-drag .vol-fill {
+  transition-property: transform, --acc-l;
+}
+
 .vol-pop.is-drag .vol-knob {
   transition-property: transform;
 }
@@ -2560,7 +2582,8 @@ body {
   color: var(--fg-2);
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s ease, background 0.12s ease;
+  transition: color 0.12s ease, background 0.12s ease, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .quality-pop .quality-item:hover {
@@ -2570,7 +2593,7 @@ body {
 }
 
 .quality-pop .quality-item.is-current {
-  color: var(--acc);
+  color: var(--acc-l);
   font-weight: 500;
 }
 
@@ -2603,7 +2626,8 @@ body {
   color: var(--fg-2);
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s ease, background 0.12s ease;
+  transition: color 0.12s ease, background 0.12s ease, --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .quality-pop .quality-src-item:hover {
@@ -2613,7 +2637,7 @@ body {
 }
 
 .quality-pop .quality-src-item.is-current {
-  color: var(--acc);
+  color: var(--acc-l);
   font-weight: 500;
 }
 
@@ -2686,7 +2710,8 @@ body {
   cursor: pointer;
   color: var(--fg-2);
   min-width: 0;
-  transition: color 0.18s var(--ease-std), background 0.18s var(--ease-std);
+  transition: color 0.18s var(--ease-std), background 0.18s var(--ease-std), --acc-l 1.4s ease;
+  --acc-l: var(--acc);
 }
 
 .queue-row:hover {
@@ -2696,7 +2721,7 @@ body {
 }
 
 .queue-row.is-current {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 .queue-row-wrap {
@@ -2728,11 +2753,13 @@ body {
   color: var(--fg-3s);
   text-align: center;
   font-variant-numeric: tabular-nums;
+  --acc-l: var(--acc);
+  transition: --acc-l 1.4s ease;
 }
 
 /* 当前行的序号位是实心播放三角（IconPlay 10px），颜色跟行走 --acc */
 .queue-row.is-current .queue-row-idx {
-  color: var(--acc);
+  color: var(--acc-l);
 }
 
 .queue-row-name {
