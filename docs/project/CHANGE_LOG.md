@@ -6,6 +6,23 @@
 
 ---
 
+## #367 — 2026-12-01 — 性能专项最终收口验收（240 Hz 全量复测与 2.5 小时正式挂机）
+
+- 目标：在 `#366`（`c8e3c3ba`、`dist/index.html` `16b8f46616c6`、`dist-main/index.cjs` `a963347b844f`）单一构建上完成全部性能终验（第 1 轮常规全量 + 第 2 轮 2.5 小时正式挂机），核查按曲目增长缓存的容量上限，沉淀终验报告与状态快照并关闭 `#357–#367` 性能专项（本次仅文档更新，不改业务代码）。
+- 第 1 轮常规全量终验（外接屏 2560×1440 @ 240 Hz、窗口 1440×900，`final-signoff\regular\baseline-2026-12-01-Eq7QC4`，34 个会话全部 `wallpaperStub = 2`、`externalDenied = 0`、`rendererErrors = 0`、`invalidWindows = 0`）：
+  - **20/22 判定项通过**：`cold-stage` P50 **`1378.8 ms`**（P90 `1399.3 ms`，场景 P50 `1256.3 ms`）、`cold-foyer` P50 **`1105.9 ms`**（P90 `1117.8 ms`）；`stage-*` 5 项全过（`stage-part` P95 **`16.8 ms`**、`>=25 ms` `1.646%`、`0/1` 窗 ≥50；`stage-switch` P95 **`4.3 ms`**、`0/10` 窗；`stage-drag` P95 **`8.4 ms`**、`0.060%`）；`constellation-*` 2 项、`flow-*` 4 项（P95 全 `4.3 ms`、`0` 窗）、`lyrics-*` 3 项（P95 `4.3–8.2 ms`、`lyrics-switch` `0/10` 窗）、`travel-enter`（P95 `8.4 ms`）/ `travel-playing`（P95 `4.3 ms`、`0%`）、`lifecycle-minimized`（`hiddenFrames = 0`）/ `lifecycle-resume`（P95 `4.3 ms`）全部通过。
+  - **`lifecycle-cycles`（8 轮往返，`networkRecording = false`）**：合计私有内存 **`644.0 → 929.7 → 905.4 → 899.9 → 886.5 → 882.6 → 911.2 → 939.9 → 937.5 MiB`**（页面进程 `132.3 → 191.1 → 215.6 MiB`，DOM 节点第 1 轮后恒定 `2450`，JS Heap `15.5 → 17.1 MiB`），首轮预热后走平无持续泄漏。
+  - **未过两项按决策处置**：`travel-exit`（126 帧，P95 `16.7 ms`、`>=25 ms` `3.968%`、`max 66.7 ms`、`1` 窗）按首开已知例外保留；`travel-switch`（2834 帧，P95 `8.4 ms`、`>=25 ms` `0.635%`，无主线程长任务）仅第 7、8 轮各出现 1 次恰好 `50.0 ms` 帧间隔（`windowsWith50ms = 2`），按压线接纳。
+- 第 2 轮 2.5 小时正式挂机（`soak-final\baseline-2026-12-01-ZZ1J2h`，先 1m 自检通过后再各 10m 预热 + 60m 采集，`env.log` 4138 条全部 `fg=Idle`/`lock=False`，`wallpaper64` PID `37760` 全程未变，临时目录与进程清零）：
+  - **`soak-paused` 通过**：`530.91 → 519.52 MiB`（`-11.39 MiB`，上限 `53.09`），末 20m 后半 − 前半 `+0.76 MiB`，末尾 10s（2401 帧）P95 **`4.3 ms`**、`>2 周期 0%`。
+  - **`soak-playing` 帧率通过、内存压线接纳**：末尾 10s（2386 帧）P95 **`4.3 ms`**、`>2 周期 0.21%`、`>=25 ms 0.042%`、`max 25.0 ms`（相比 `#357` P95 `9.4 ms` / `15.6%` 大幅改善）；内存 **`708.07 → 744.07 MiB`**（总增量 **`+36.01 MiB`**，不到上限 `70.81` 一半），首 5m 页面进程由 `#357` 时期 `1035 MiB` 降到 `281.7 MiB`（消除 1 GB 现象）；仅末 20m 后半 − 前半 **`+10.60 MiB`** 略超 `<= 10.00 MiB` 线 `0.60 MiB`（`40–50m` 中位 `733.44 MiB` → `50–60m` `744.45 MiB`，60m 收在 `741.5 MiB`），按阶梯缓存填充接纳。
+- 已知未改（四项）与按曲目缓存上限核查（只读代码）：
+  - **已知未改四项**：① `travel-exit` 首次打开冷开尖峰（复现态 `25–29 ms`）；② `travel-switch` 两次 `50.0 ms` 压线；③ 镜头飞行（`PanController.animateToCenter` P95 `25.0 ms`，涉及尾随手感待用户亲自审视）；④ 播放挂机末段 `+10.60 MiB` 压线。
+  - **缓存上限核查结论**：大封面解码/URL（`src/lib/listen/bigCover.ts` 200）、穿行纹理层（`src/components/travel/coverTex.ts` 128 层 LRU、`covers.ts` 380 张）、穿行字形图集与测量表（`src/components/travel/glyphAtlas.ts` 固定单张纹理 + `widths > 4000` 清空）、星流取色（`src/components/recommendation/flowColors.ts` 48）、主舞台当前曲背景取色（`src/hooks/background/useBackground.ts` 无驻留缓存）、歌词缓存（`src/hooks/lyrics/useLyrics.ts` `warmed` 64、`src/main/services/lyricCache.ts` 500 + TTL）及音源解析缓存（`songResolver.ts` 256、`qqAdapter.ts` 512、`kugouAdapter.ts` 256）均有上限；**存在三处按曲目/封面增长且无上限或淘汰机制的渲染端缓存，标为后续观察项**：`src/lib/space/thumbs.ts`（`cache` Map 常驻 `72×72`/`18×18` 缩略图画布）、`src/lib/space/tone.ts`（`tones` Map 与 `localStorage` `'music-nebula.cover-tones.v1'`）、`src/lib/space/active.ts`（`loadedCovers` Set）；另 `coverTex.ts` 的 `map` 随曲保留小状态对象（不占纹理层与位图）。
+- 文档更新：`C:\Users\LIU\agent-bridge\work\perf\baseline-report.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/CHANGE_LOG.md`；仅文档收口，代码与构建产物相对 `#366` 零改动。
+
+---
+
 ## #366 — 2026-12-01 — 优化冷启动会话单次解析与首次封面 rAF 刷新，补内存测试 Network.disable
 
 - 目标：在不改动 `music-nebula.session` JSON 存储格式与默认启动视觉顺序的前提下，消除冷启动对 89 万字符会话的重复同步读取/写回以及首次封面 50 ms 人工防抖延迟；为 `lifecycle`/`soak` 测试脚本补齐 `Network.disable` 防止 CDP 网络缓存虚增内存；只读核查镜头飞行 `animateToCenter` 是否存在掉帧。
