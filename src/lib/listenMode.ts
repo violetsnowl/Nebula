@@ -226,12 +226,13 @@ export class ListenDirector {
     window.addEventListener('keydown', this.onKey, { passive: true, capture: true });
     this.timer = window.setInterval(this.check, CHECK_MS);
     if (typeof MutationObserver !== 'undefined') {
-      // 监听 .app 直接子元素变化（如 BackgroundLayer 切背景类型替换 .bg-layer），稳态 k=1 时也能立即补写到新实例
+      // 监听 .app 直接子元素变化（如 BackgroundLayer 切背景类型替换 .bg-layer）与舞台模式切换，稳态 k=1 时立即同步
       this.mo = new MutationObserver(() => {
         this.targetsDirty = true;
         if (this.cfg.enabled && !this.travelDirect && this.k > 0.001) this.write();
       });
       this.mo.observe(this.root, { childList: true });
+      this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-stage-mode'] });
     }
   }
 
@@ -365,9 +366,15 @@ export class ListenDirector {
     this.removeSlotProp('playerSurface', '--bar-lk', true);
   }
 
+  private setStageInert(on: boolean): void {
+    const el = this.slotEl('stage3d');
+    if (el && el.inert !== on) el.inert = on;
+  }
+
   private clearRoot(): void {
     this.clearTravelDirect();
     this.syncSlots(true);
+    this.setStageInert(false);
     const d = this.root.dataset;
     delete d.listenStyle;
     delete d.listenBar;
@@ -558,6 +565,7 @@ export class ListenDirector {
       }
       if (!d.lk) d.lk = 'on';
       // 退回漫游时首帧立刻解除 data-lk-full 并给 0.001 透明度，让 .stage-3d（140 卡）在 easeInOut 起步静止期完成 GPU 唤醒，杜绝飞行中段掉帧
+      this.setStageInert(false);
       if (this.mode === 'listen' && this.k >= 0.98) {
         if (!d.lkFull) d.lkFull = 'on';
       } else if (d.lkFull) {
@@ -598,6 +606,7 @@ export class ListenDirector {
     } else if (d.lkFull) {
       delete d.lkFull;
     }
+    this.setStageInert(isTravel && this.k >= 0.98);
     if (this.lyrTop) {
       if (!d.lyrTop) d.lyrTop = 'on';
     } else if (d.lyrTop) {

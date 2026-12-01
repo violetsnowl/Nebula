@@ -6,6 +6,26 @@
 
 ---
 
+## #365 — 2026-12-01 — 穿行稳态取消 .stage-3d 的 visibility: hidden 改以 opacity: 0 + inert 保活解码缓存
+
+- 目标：消除穿行模式退场进入听音空间时因 `.stage-3d` 撤除 `visibility: hidden` 触发 101–103 张背景封面 `GpuImageDecodeCache::DecodeImage` 阻塞主线程 `WaitForCommitCompletion（120–138 ms）` 导致的掉帧，同时保持穿行稳态 `travel-playing` 零额外渲染代价、键盘焦点/无障碍隔离与零观感差异。
+- 改动与选型依据（基于 240 Hz 阶段一探针 `probe-exit-drzKvN` 五组对照）：
+  - 探针证实 B1（`img.decode()` 预热）无法替代 Compositor `TileManager` 缩略尺度缓存（`travel-exit` 仍 `4/6` 窗 ≥50 ms、`WaitForCommitCompletion 57.4 ms`、`GpuImageDecodeCache 101 次`）；A1（仅删 `.stage-3d` 的 `visibility: hidden`，保留 `opacity: 0` 与 `will-change: opacity`）使 `travel-playing` 保持 **1.00 RenderPass/帧**、**494.1 vs 500.8 MiB GPU 私有内存**（零增长）与 **P95 4.3 ms / ≥25 ms 0%**。
+  - `src/components/travel-stage.css`：移除 `:root[data-stage-mode='travel'] .app[data-listen-style][data-lk-full] .stage-3d { visibility: hidden; }`，保留 `opacity: calc(1 - var(--lk))` 与 `.lyrics-layer` 的 `visibility: hidden`，并注释原因。
+  - `src/lib/listenMode.ts`：无头验证 `.music-card` 虽无 `tabIndex`、`Tab` 不落入 `.stage-3d`，但去掉 `visibility: hidden` 后 112 张不可见卡片进入无障碍树（非忽略节点 `942` / `article 112`）。在 `ListenDirector` 新增 `setStageInert()`，跟随穿行稳态（`isTravel && !mid && k >= 0.98`）同步开关 `.stage-3d.inert`（同时监听 `data-stage-mode` 切换并在 `clearRoot()` 归位），关闭后无障碍树复归 `44` 节点 / `article 0` 且不干扰解码缓存。
+  - `scripts/qa.cjs`：`travelOn.stageHidden` 同步改按 `opacity === 0 && pointerEvents === 'none' && inert === true` 校验，并验证进入听音空间与切离穿行后 `inert === false`。
+- 数据（A1 实测，改前 `#364` → 改后 A1；外接屏 2560×1440 240 Hz、窗口 1440×900）：
+  - **240 Hz A-B-B-A 对照（`cmp-exit-iHroY2`）**：
+    - `travel-exit`（每版 12 段 = 2 轮×6 往返）：`≥25 ms` **2.451% → 1.043%**，`max` **270.6 → 54.3 ms**，`≥50 ms` 窗 **12/12 → 2/12**；其中第 2–6 次复现态（10/10 段）全部降到 **`16.6–29.2 ms`**（0 个 ≥50 ms），`trace` 显示 `WaitForCommitCompletion` `124.4 / 120.2 ms → 0 / 5.6 ms`、`GpuImageDecodeCache::DecodeImage` `99–104 次（787–790 ms）→ 2 次（7.8–7.9 ms）`、主线程 ≥25 ms 长任务 `[128.6]/[124.2] → []`；但每轮首次打开听音空间（`seg 0 / 6`）仍各有 1 次 `54.3 / 50.0 ms`，故合并 12 段仍判 `pass = false`。
+    - **`travel-switch`（每版 20 段，顺带治好首切）**：`max` **120.9 → 49.9 ms**，`≥50 ms` 窗 **`3/20 → 0/20`、`pass = true`**；`seg0` 首切 trace 显示 `WaitForCommitCompletion 95.3 → 0 ms`、`GpuImageDecodeCache::DecodeImage 159 次（763.2 ms）→ 71 次（26.1 ms）`、`RenderPass/帧 5.13 → 2.40`、主线程长任务 `[99.6] → []`。
+    - `travel-playing`（每版 2×15 s 稳态）：P95 保持 **`4.3 ms`**、`≥25 ms 0%`、`RenderPass/帧` 保持 **`1.00`**，GPU 私有内存 `525.4 / 545.5 → 560.1 / 553.9 MiB`（`gpuWsMB 293–315 → 302–307`），`gpuBusyMs 414.3 / 361.5 → 356.2 / 342.7 ms`。
+  - **`pnpm qa:perf --groups=lyrics --hz=240`（`step7-travel-exit-perf`）**：`lyrics-roam`、`lyrics-listen-space`、`lyrics-switch`、`travel-enter`、`travel-playing`（P95 `4.3–8.4 ms`）与 **`travel-switch`**（2879 帧，P95 `8.3 ms`，`max 45.8 ms`，`0` 个 ≥50 ms 窗）全数 **通过**；单段 **`travel-exit`**（仅首开 1 段 133 帧）P95 从 `16.6 → 12.5 ms`、`max 58.3 → 54.2 ms`，因 4 帧 ≥25 ms（`3.008% > 2%`）仍 **未通过**。
+  - 观感与交互等价验证（`cmp-exit-iHroY2`）：非 `pin` 听音空间 `t=750 ms` 像素均差 **`0.16`**，退回漫游后 `119` 卡完整（`hidden: 0, imgsBroken: 0`）；`morphProbe`（`roamIn ≤ 0.02 px`、`roamOut 0.00 px`）与 `pin` 常驻 `lsProbe`（切歌前后 `inErr 0 px`、`outErr ≤ 0.02 px`）零差异、零残影。
+- 验证：补加 `inert` 后重跑无头 AXTree 验证（`articles: 0, inert: true` 进出复位）及完整 `pnpm build`、`pnpm qa`（`[QA] 全部通过 ✔`、控制台 0 错误）、`pnpm build:desktop` 全绿；`wallpaperStub === 2`、`%TEMP%\nebula-perf-*` 归零。
+- 遗留与风险：穿行下**首次**打开听音空间（`seg 0`）仍有一个约 `50–54.3 ms` 尖峰（导致 `qa:perf` 单段 `travel-exit` 未过），留待另行抓首次进听音空间 `seg 0` trace 诊断处理。
+
+---
+
 ## #364 — 2026-12-01 — 穿行切歌复用 WebGL2 资源
 
 - 目标：消除穿行模式切歌重建 WebGL2 上下文（重新编译着色器、重 alloc 128 层 2D TextureArray、重申请 4096×3150 字形图集与离屏画布）导致的 `GetShaderiv` 与 `CommandBufferHelper::Finish` 同步阻塞；并复测 `travel-exit` 定位根因。默认观感、飞字交接与交互零变化。

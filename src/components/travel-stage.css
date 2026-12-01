@@ -154,9 +154,10 @@
 :root[data-stage-mode='travel'] .app[data-lk] .bg-layer {
   filter: none;
 }
-:root[data-stage-mode='travel'] .app[data-listen-style][data-lk-full] .stage-3d {
-  visibility: hidden;
-}
+/* 不给 .stage-3d 挂 visibility: hidden（#365）：保留 opacity: 0 与 will-change: opacity
+   可让 Viz 在穿行稳态继续跳过 DrawQuad（RenderPass 仍为 1），同时保住 140 张封面卡的
+   GpuImageDecodeCache，避免退入听音空间首帧重解码百余张 PNG 阻塞提交（~133 ms）；
+   交互已由 styles.css 的 .app[data-listen] .stage-3d { pointer-events: none } 封锁 */
 :root[data-stage-mode='travel'] .app[data-lk] .lyrics-layer {
   opacity: calc(1 - var(--lk));
 }

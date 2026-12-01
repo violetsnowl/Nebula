@@ -1770,7 +1770,11 @@ async function main() {
       // 唱完的那句会迎面放大着飞出画面（有意），只量还没唱完的
       out: seen.filter((l) => !l.done).filter((l) => l.x < -2 || l.y < -2 || l.x + l.w > vw + 2 || l.y + l.h > vh + 2).length,
       frame: p ? p.frameMs : null,
-      stageHidden: getComputedStyle(document.querySelector('.stage-3d')).visibility === 'hidden',
+      stageHidden: (() => {
+        const el = document.querySelector('.stage-3d');
+        const s = getComputedStyle(el);
+        return parseFloat(s.opacity) === 0 && s.pointerEvents === 'none' && el.inert === true;
+      })(),
       roamHidden: getComputedStyle(document.querySelector('.lyrics-layer')).visibility === 'hidden',
       smallNotice: (document.querySelector('.mode-toast')?.textContent || '').includes('曲目较少'),
     };
@@ -1797,6 +1801,7 @@ async function main() {
     ls: !!document.querySelector('.ls-root'),
     op: window.__nebulaTravel ? window.__nebulaTravel.probe().op : -1,
     roamFly: window.__nebulaRoamFly ? window.__nebulaRoamFly.probe() !== null : false,
+    stageInert: document.querySelector('.stage-3d')?.inert ?? true,
   }));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
@@ -1805,14 +1810,18 @@ async function main() {
   await pickStage('漫游歌词');
   await page.keyboard.press('Control+Shift+M');
   await page.waitForTimeout(300);
-  const travelOff = await page.evaluate(() => ({ root: !!document.querySelector('.travel-stage'), mode: document.documentElement.dataset.stageMode ?? null }));
+  const travelOff = await page.evaluate(() => ({
+    root: !!document.querySelector('.travel-stage'),
+    mode: document.documentElement.dataset.stageMode ?? null,
+    stageInert: document.querySelector('.stage-3d')?.inert ?? true,
+  }));
   const travelOk =
     travelOn.listening && travelOn.mode === 'travel' && travelOn.gl && travelOn.canvas && travelOn.op > 0.9 &&
     travelOn.covers > 0 && travelOn.quads > travelOn.covers && travelOn.seen >= 1 && travelOn.cur && travelOn.out === 0 &&
     travelOn.smallNotice &&
     !!travelOn.frame && travelOn.frame.n > 30 && travelOn.frame.p95 < 6 && travelOn.stageHidden && travelOn.roamHidden &&
     travelResize.rebuilds >= 1 && travelResize.seen >= 1 && travelResize.out === 0 &&
-    travelLs.ls && travelLs.op < 0.05 && !travelLs.roamFly && !travelOff.root && travelOff.mode === null;
+    travelLs.ls && travelLs.op < 0.05 && !travelLs.roamFly && !travelLs.stageInert && !travelOff.root && travelOff.mode === null && !travelOff.stageInert;
   log('穿行·空间歌词（聆听中取代星云与漫游歌词）', JSON.stringify({ travelOn, travelResize, travelLs, travelOff }));
 
   // 版面·英文占位歌（样张 M 的原创歌词，带中文翻译，有主歌 / 预副歌 / 副歌 / 间奏 / 桥段）：
