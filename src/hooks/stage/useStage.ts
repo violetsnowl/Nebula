@@ -9,6 +9,7 @@ import type { Track } from '../../lib/catalog';
 import { matchSongs, type SearchMatch } from '../../lib/search';
 import { PanController } from '../../lib/panEngine';
 import { listenBus, onListenFrame, partOffset } from '../../lib/listenMode';
+import { easeCardFilter, settleCardFilters } from '../../lib/space/cardFilter';
 import { stageShapeBus } from '../../lib/listen/stageBus';
 import type { PanFrame } from '../../lib/panEngine';
 import { hasDesktopAPI, toBackendTrack, toFrontendTrack, viaOf } from '../../lib/playlist/ipcClient';
@@ -342,6 +343,9 @@ export function useStage({
           : 1 - 0.08 * listenBus.k;
     const lightGain = 1.05 / Math.max(0.2, dimBase) - 1;
     partActiveRef.current = partK > 0 || ebbK > 0 || xf !== null;
+    // 「散开」交接和聆听中（根节点带 data-lk 的同一条件）卡片明暗由这里缓动着写，不用 CSS 过渡
+    const easeFilter = listenBus.style === 'part' && listenBus.k > 0.001;
+    if (!easeFilter) settleCardFilters();
     const metaPool = metaPoolRef.current;
     let metaN = 0;
     const liveA = frameAlphaBuffer(n);
@@ -401,10 +405,9 @@ export function useStage({
         lit = lightK * Math.exp(-(dx * dx + dy * dy));
       }
       const bright = (1 - 0.42 * pushDim) * (1 + lightGain * lit);
-      el.style.setProperty(
-        '--card-filter',
-        Math.abs(bright - 1) > 0.01 ? `brightness(${bright.toFixed(3)})${lit > 0.01 ? ` saturate(${(1 + 0.3 * lit).toFixed(3)})` : ''}` : 'none',
-      );
+      const filter = Math.abs(bright - 1) > 0.01 ? `brightness(${bright.toFixed(3)})${lit > 0.01 ? ` saturate(${(1 + 0.3 * lit).toFixed(3)})` : ''}` : 'none';
+      if (easeFilter) easeCardFilter(el, filter);
+      else el.style.setProperty('--card-filter', filter);
       const zi = Math.round((1 - Math.min(1, q.u)) * 5000) + 1;
       el.style.zIndex = String(zi);
       const base = q.u < 0.3 && z > 0.55 ? 1 : 0;

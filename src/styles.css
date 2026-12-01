@@ -4544,8 +4544,10 @@ body {
   filter: brightness(calc(1 - 0.16 * var(--lk) * var(--sdep, 1)));
 }
 
+/* 卡片明暗的 0.45s 缓动由舞台帧循环自己算着写（lib/space/cardFilter），这里整个关掉过渡：
+   靠 CSS 过渡的话，目标几乎每帧在变，浏览器要每帧给每张卡打断、重建一次 */
 .app[data-listen-style='part'][data-lk] .music-card {
-  transition: filter 0.45s ease;
+  transition: none;
 }
 
 /* 退潮：卡片向外、略向下漂散（位移在舞台帧循环里），化成一层薄雾——变淡、轻微虚化，不压暗，背景不提亮 */
