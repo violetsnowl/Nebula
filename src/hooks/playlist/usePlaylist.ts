@@ -3,40 +3,17 @@ import { audioPlayer } from '../../lib/audio/AudioPlayer';
 import { libraryService } from '../../lib/library';
 import type { Track } from '../../lib/catalog';
 import type { PlaylistMeta } from '../../lib/playlistTypes';
+import { getStartupSessionMeta } from '../../lib/session';
 
 export type { PlaylistMeta };
-
-/**
- * 读会话记忆（localStorage `music-nebula.session`，由 App 写入、useStage 恢复曲库）里的歌单身份。
- * 只有同时存在恢复出来的歌曲时才有意义（App 写入时已保证）；字段不全一律当作没有。
- */
-function restoreSessionPlaylist(): PlaylistMeta | null {
-  try {
-    const raw = localStorage.getItem('music-nebula.session');
-    if (!raw) return null;
-    const p = (JSON.parse(raw) as { playlist?: Partial<PlaylistMeta> | null }).playlist;
-    if (!p || typeof p.platform !== 'string' || typeof p.id !== 'string') return null;
-    return {
-      platform: p.platform,
-      id: p.id,
-      name: typeof p.name === 'string' ? p.name : '',
-      cover: typeof p.cover === 'string' ? p.cover : '',
-      ...(Array.isArray(p.covers) ? { covers: p.covers.filter((x): x is string => typeof x === 'string') } : {}),
-      ...(Array.isArray(p.sources) ? { sources: p.sources } : {}),
-      ...(typeof p.dedupCount === 'number' ? { dedupCount: p.dedupCount } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 歌单生命周期 / 播放队列（docs/project/ARCHITECTURE.md §2）：
  * 当前歌单身份 + 队列播放入口；歌曲数据来自 LibraryService（不持有 songs）。
  */
 export function usePlaylist() {
-  // 刷新后从会话记忆恢复歌单身份：列表里的「当前」标记、点它直接进详情都靠它
-  const [currentPlaylist, setCurrentPlaylist] = useState<PlaylistMeta | null>(restoreSessionPlaylist);
+  // 刷新后从会话记忆缓存读取歌单身份（不重复 parse 89 万字符）：列表里的「当前」标记、点它直接进详情都靠它
+  const [currentPlaylist, setCurrentPlaylist] = useState<PlaylistMeta | null>(() => getStartupSessionMeta().playlist);
   const songsRef = useRef<Track[]>([]);
   songsRef.current = libraryService.getState().songs;
 

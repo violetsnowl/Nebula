@@ -15,6 +15,13 @@ import type { PanFrame } from '../../lib/panEngine';
 import { hasDesktopAPI, toBackendTrack, toFrontendTrack, viaOf } from '../../lib/playlist/ipcClient';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import { libraryService } from '../../lib/library';
+import { isDemoNebulaEnabled } from '../../lib/catalog';
+import {
+  clearStartupTracksCache,
+  readStartupSessionOnce,
+  restoreAudioAndRecordBaseline,
+  type SavedSession,
+} from '../../lib/session';
 import { preferredQuality } from '../../lib/preferences';
 import type { ImportStatus } from '../../lib/playlistTypes';
 import { getSpaceLab, registerSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../../lib/space/lab';
@@ -712,49 +719,39 @@ export function useStage({
     [controllerRef],
   );
 
-  // 会话记忆恢复：上次导入歌单 + 上次播放歌曲（只跑一次；超大整合歌单回落按 mergedId 从主进程读取）
+  // 会话记忆恢复：上次导入歌单 + 上次播放歌曲（首帧先亮壳，挂载后走单次缓存恢复；超大整合歌单回落按 mergedId 从主进程读取）
   useEffect(() => {
+    if (isDemoNebulaEnabled() || libraryService.getState().songs.length > 0) return;
     let cancelled = false;
-    interface SavedSession {
-      tracks?: DesktopTrack[];
-      mergedId?: string;
-      currentId?: number;
-      currentTrack?: DesktopTrack;
-      resumeAfter?: number;
-    }
-    const applyRestored = (rawTracks: DesktopTrack[], s: SavedSession) => {
+    const applyRestored = (rawTracks: DesktopTrack[], s: SavedSession, recordBaseline: boolean) => {
       if (cancelled || !rawTracks.length) return;
-      const restored = rawTracks.map((t, i) => toFrontendTrack(t, i));
+      // 先转换并校验 track 结构，确保坏数据抛出时不污染 libraryService 状态
+      const restored = rawTracks.map((t, i) => {
+        if (!t || typeof t !== 'object') throw new Error('invalid track');
+        return toFrontendTrack(t, i);
+      });
+      if (s.currentTrack && typeof s.currentTrack.platform === 'string' && typeof s.currentTrack.sourceId === 'string') {
+        toFrontendTrack(s.currentTrack, FOREIGN_SONG_ID);
+      }
+      restoreAudioAndRecordBaseline(restored, s, recordBaseline);
       libraryService.restoreSongs(restored);
       setRevealedCount(restored.length);
       revealedRef.current = restored.length;
       visibleRef.current = new Set();
       setVisibleIds([]);
-      if (s.currentTrack) {
-        // 上次正在播的是「插播歌」（不在歌单里）：按插播还原，播完接回歌单原来的位置
-        audioPlayer.restoreTransient(
-          toFrontendTrack(s.currentTrack, FOREIGN_SONG_ID),
-          restored,
-          typeof s.resumeAfter === 'number' ? s.resumeAfter : -1,
-        );
-      } else {
-        const cur = restored.find((t) => t.id === s.currentId) ?? restored[0]!;
-        audioPlayer.restore(cur, restored);
-      }
     };
+    const s = readStartupSessionOnce();
+    if (!s) return;
     try {
-      const raw = localStorage.getItem('music-nebula.session');
-      if (!raw) return;
-      const s = JSON.parse(raw) as SavedSession;
-      if (s.tracks?.length) {
-        applyRestored(s.tracks, s);
-      } else if (s.mergedId && hasDesktopAPI() && window.nebulaAPI?.mergedGet) {
+      if (Array.isArray(s.tracks) && s.tracks.length) {
+        applyRestored(s.tracks, s, true);
+      } else if (typeof s.mergedId === 'string' && s.mergedId && hasDesktopAPI() && window.nebulaAPI?.mergedGet) {
         void window.nebulaAPI
           .mergedGet(s.mergedId)
           .then((res) => {
             if (cancelled || libraryService.getState().songs.length > 0) return;
             if (res.ok && res.data?.playlist?.tracks?.length) {
-              applyRestored(res.data.playlist.tracks, s);
+              applyRestored(res.data.playlist.tracks, s, false);
             }
           })
           .catch(() => {
@@ -762,7 +759,9 @@ export function useStage({
           });
       }
     } catch {
-      /* ignore */
+      /* 损坏 JSON / 坏曲目字段平稳回退空状态 */
+    } finally {
+      clearStartupTracksCache(s);
     }
     return () => {
       cancelled = true;

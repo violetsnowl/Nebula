@@ -306,6 +306,12 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
     await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
 
+  async function disableNetworkRecording(page) {
+    const session = page._connection?.toImpl?.(page)?.delegate?._mainFrameSession?._client;
+    assert(session, '取不到 Playwright 内部会话，无法关闭网络记录');
+    await session.send('Network.disable');
+  }
+
   async function lifecycle() {
     await fresh({ stageMode: 'travel', handoff: true, nativeBackground: true }, async ({ app, page, meta }) => {
       await releaseFocusEmulation(page);
@@ -337,6 +343,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
     });
 
     await fresh({ stageMode: 'travel', handoff: true, recommendation: true }, async ({ app, page }) => {
+      await disableNetworkRecording(page);
       await stageReady(page);
       const client = await page.context().newCDPSession(page);
       try {
@@ -362,7 +369,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
           await page.waitForFunction(() => !document.querySelector('.app[data-lk], .ls-root.is-shown'));
           cycles.push(await retained());
           // 只记趋势，是否逐轮垫高由基线报告判断。
-          report.cases['lifecycle-cycles'] = { pass: null, cycles };
+          report.cases['lifecycle-cycles'] = { pass: null, networkRecording: false, cycles };
           save();
         }
         const totals = cycles.map((row) => metric(row.metrics.reduce((sum, item) => sum + (item.privateKiB || 0), 0) / 1024));
@@ -375,6 +382,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
     const modes = policy.soakMode === 'both' ? [false, true] : [policy.soakMode === 'playing'];
     for (const play of modes) {
       await fresh({ foreground: false }, async ({ app, page, meta }) => {
+        await disableNetworkRecording(page);
         await stageReady(page);
         await park(page);
         if (play) { await trigger(page, 'soak-mode', 'mode', 'sequential'); await trigger(page, 'soak-play', 'play'); await playing(page); }
@@ -421,7 +429,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
             playbackObserved && usage.every((state) => state.visible === 'visible' && state.intended === play) &&
             samples.slice(0, -1).every((row) => !row.window.minimized);
           const endFrames = await steady(page, `${key}-final-frames`, Math.min(10_000, policy.steady));
-          record(key, meta, [endFrames], false, { memory: { startMiB, endMiB, deltaMiB, limit, tailChangeMiB, basis, pass, trackChanges, samples } });
+          record(key, meta, [endFrames], false, { memory: { startMiB, endMiB, deltaMiB, limit, tailChangeMiB, basis, pass, trackChanges, networkRecording: false, samples } });
         } finally { await client.detach(); }
       });
     }

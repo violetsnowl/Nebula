@@ -6,6 +6,27 @@
 
 ---
 
+## #366 — 2026-12-01 — 优化冷启动会话单次解析与首次封面 rAF 刷新，补内存测试 Network.disable
+
+- 目标：在不改动 `music-nebula.session` JSON 存储格式与默认启动视觉顺序的前提下，消除冷启动对 89 万字符会话的重复同步读取/写回以及首次封面 50 ms 人工防抖延迟；为 `lifecycle`/`soak` 测试脚本补齐 `Network.disable` 防止 CDP 网络缓存虚增内存；只读核查镜头飞行 `animateToCenter` 是否存在掉帧。
+- 改动与决策：
+  - 新增 `src/lib/session.ts`：启动期只读并 `JSON.parse` 一次 `music-nebula.session`（损坏 JSON 或坏曲目字段安全兜底返回空态），消费完 `tracks` 后立即清除闭包引用；提供 `restoreAudioAndRecordBaseline()` 与 `isInitialSessionUnchanged()`，首次挂载后跳过原样冗余序列化与 `localStorage.setItem` 写回。
+  - `src/App.tsx`、`src/hooks/playlist/usePlaylist.ts`、`src/hooks/stage/useStage.ts`：统一改读 `session.ts` 单次缓存元数据；经实测对照，若将曲库/播放器恢复提前至 `render()` 之前，会把 `1455` 曲建世界与 `140` 卡推到首帧绘制前并引发 `glass/manager.ts` 同步 `ReadbackImagePixels`（227.2 + 88.9 ms），反向拖慢 `cold-stage` +212 ms（`1369.5 → 1581.5 ms`）与 `cold-foyer` +219 ms；故保留 `#365` 原有的「首帧先亮壳、挂载 Effect 恢复」顺序，`mergedId` 大整合歌单异步兜底保持不变。
+  - `src/lib/space/active.ts`：`scheduleCardCoverRefresh()` 首次封面就绪改走 `requestAnimationFrame` 合并同帧刷新（消除首帧 50 ms 防抖），之后仍保留 50 ms 防抖避免拖动高频刷新。
+  - `scripts/perf-scenarios.cjs`：新增 `disableNetworkRecording(page)`（`Network.disable`），在 `lifecycle-cycles` 与 `soak` 开头关闭 CDP 网络记录并写入 `networkRecording: false`。
+- 数据（改前 `#365` → 改后 `#366`；外接屏 2560×1440 240 Hz、窗口 1440×900，均命中 `wallpaperStub === 2`、`failures: []`）：
+  - **冷启动 10 次 A/B 对照（`step8-cold-base-v2` vs `step8-cold-next-v2`）**：
+    - `cold-stage`：P50 **`1395.6 → 1379.3 ms`**（-16.3 ms），P90 `1447.8 → 1468.4 ms`，**`sceneP50` `1308.9 → 1272.0 ms`**（-36.9 ms），判定 **通过**；分段中位数：`electronReady` `110.2 → 109.6 ms`、`windowEnd` `188.6 → 184.7 ms`、`firstPaint` `732.0 → 720.0 ms`、`sceneLocal` `1112.1 → 1083.3 ms`、`inputToFeedback` `91.3 → 87.4 ms`。
+    - `cold-foyer`：P50 **`1134.7 → 1119.8 ms`**（-14.9 ms），P90 **`1185.5 → 1131.0 ms`**（-54.5 ms），`sceneP50` `866.4 → 844.6 ms`，判定 **通过**；分段中位数：`electronReady` `110.5 → 110.1 ms`、`windowEnd` `184.1 → 185.5 ms`、`firstPaint` `776.0 → 760.0 ms`、`sceneLocal` `674.8 → 655.2 ms`、`inputToFeedback` `272.2 → 270.2 ms`。
+  - **`lifecycle` 3 轮冒烟（`step8-lifecycle-smoke`）**：`lifecycle-minimized` / `lifecycle-resume`（P95 `4.3 ms`，原生双周期 `0.837%`）均 **通过**；`lifecycle-cycles` `networkRecording === false`，私有内存合计 **`605.8 → 940.7 → 901.5 → 886.0 MiB`**（走平无垫高）。
+- 验证与隔离：
+  - 无头会话边界验证（`session-verify-headless.cjs`）：1455 首实测会话 `music-nebula.session` 启动读 **`3 → 1` 次**、启动冗余写回 **`1 → 0` 次**，歌单/当前曲 `id: 77`/位置 `42.5 s`/音量 `0.42`/静音 `true`/随机序原样恢复，切歌后正常写回；`mergedId`（120 首/`18.2 s`）、空存储、截断 JSON 与坏曲目数组均平稳回退，0 报错。
+  - `pnpm build`、`node scripts/check-arch.mjs`、`pnpm qa`（`[QA] 全部通过 ✔`、控制台 0 报错）、`pnpm build:desktop` 全绿；临时资料副本与 `%TEMP%\nebula-perf-*` 清理归零。
+- 遗留与已知未改：
+  - **镜头飞行（`PanController.animateToCenter`）已知未改**：240 Hz 只读探针（`flight-probe.cjs`，3 次检索飞行 + `reset()` trace）实测 `313` 帧、`P50 = 8.3 ms`、**`P95 = 25.0 ms`（> 17.5 ms）**、`P99 = 37.4 ms`、`max = 75.0 ms`、**`≥25 ms = 5.751%`**、原生双周期 `46.326%`、`≥50 ms 窗 = 1`；trace 记录 **`784` 次 transform 动画事件**、`animationStarts = 102`、`UpdateLayoutTree = 205 次（53.4 ms）` 与 **`[46.0, 65.3] ms`** 主线程长任务。因补加 `is-panning` 会移除飞行期卡片 `0.45 s` 尾随手感、属观感变化，本步按决定保留未改，待用户亲自审视手感后再拍板。
+
+---
+
 ## #365 — 2026-12-01 — 穿行稳态取消 .stage-3d 的 visibility: hidden 改以 opacity: 0 + inert 保活解码缓存
 
 - 目标：消除穿行模式退场进入听音空间时因 `.stage-3d` 撤除 `visibility: hidden` 触发 101–103 张背景封面 `GpuImageDecodeCache::DecodeImage` 阻塞主线程 `WaitForCommitCompletion（120–138 ms）` 导致的掉帧，同时保持穿行稳态 `travel-playing` 零额外渲染代价、键盘焦点/无障碍隔离与零观感差异。

@@ -21,16 +21,30 @@ export const MIN_CARD_PX = 56;
 const loadedCovers = new Set<string>();
 const coverListeners = new Set<() => void>();
 let coverTimer = 0;
+let coverRaf = 0;
+let firstCoverRefreshed = false;
 
 export function isCoverLoaded(url: string | undefined): boolean {
   return !!url && loadedCovers.has(url);
 }
 
 export function scheduleCardCoverRefresh(): void {
-  if (coverTimer || !coverListeners.size) return;
+  if (coverTimer || coverRaf || !coverListeners.size) return;
+  const flush = () => {
+    firstCoverRefreshed = true;
+    coverListeners.forEach((f) => f());
+  };
+  // 首次卡片封面就绪走 rAF 合并同帧刷新，消除 50ms 人工防抖延迟；之后沿用 50ms 防抖避免拖动高频刷新（#366）
+  if (!firstCoverRefreshed && typeof requestAnimationFrame === 'function') {
+    coverRaf = requestAnimationFrame(() => {
+      coverRaf = 0;
+      flush();
+    });
+    return;
+  }
   coverTimer = window.setTimeout(() => {
     coverTimer = 0;
-    coverListeners.forEach((f) => f());
+    flush();
   }, 50);
 }
 

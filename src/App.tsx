@@ -56,23 +56,15 @@ import { useStage } from './hooks/stage/useStage';
 import { useListenMode } from './hooks/listen/useListenMode';
 import { useGlass } from './lib/glass';
 import { libraryService } from './lib/library';
+import { getStartupSessionMeta, isInitialSessionUnchanged } from './lib/session';
 
 /** 演示曲库量（仅 `?demo=1` 开发 / QA 开关打开时生成）：渲染成本与它无关，仅影响数据生成与空间索引（线性）。 */
 const CARD_COUNT = 1000;
 
-/** localStorage 里是否有可恢复的会话歌单（同步嗅探，只用于决定首帧要不要闪一下空状态）。 */
+/** localStorage 里是否有可恢复的会话歌单（读单次缓存，不重复解析 89 万字符）。 */
 function readStartupSession(): { available: boolean; currentId?: number; currentTrack?: Pick<DesktopTrack, 'platform' | 'sourceId'> } {
-  try {
-    const raw = localStorage.getItem('music-nebula.session');
-    if (!raw) return { available: false };
-    const session = JSON.parse(raw) as { tracks?: unknown[]; mergedId?: unknown; currentId?: unknown; currentTrack?: DesktopTrack };
-    const available = (Array.isArray(session.tracks) && session.tracks.length > 0) || (typeof session.mergedId === 'string' && session.mergedId.length > 0);
-    const track = session.currentTrack;
-    return { available, currentId: typeof session.currentId === 'number' ? session.currentId : undefined,
-      currentTrack: track ? { platform: track.platform, sourceId: track.sourceId } : undefined };
-  } catch {
-    return { available: false };
-  }
+  const s = getStartupSessionMeta();
+  return { available: s.available, currentId: s.currentId, currentTrack: s.currentTrack };
 }
 
 declare global {
@@ -364,11 +356,15 @@ export default function App() {
       song.id >= 0 &&
       songs[song.id]?.source === song.source &&
       songs[song.id]?.sourceId === song.sourceId;
+    const currentId = listed ? song!.id : undefined;
+    const resumeAfter = song && !listed ? (audioPlayer.getResumeIndex() ?? -1) : undefined;
+    // 启动刚同步恢复的快照若未发生任何变化，跳过这次原样序列化与 localStorage 写回（#366）
+    if (isInitialSessionUnchanged(songs, currentId, song, listed, resumeAfter, playlist.currentPlaylist)) return;
     const sessionMeta = {
-      currentId: listed ? song!.id : undefined,
+      currentId,
       // 不在歌单里的当前歌：存下这首歌本身，以及播完后歌单从哪首接着放（重开后按插播还原）
       currentTrack: song && !listed ? toBackendTrack(song) : undefined,
-      resumeAfter: song && !listed ? (audioPlayer.getResumeIndex() ?? -1) : undefined,
+      resumeAfter,
       // 歌单身份随会话保存：刷新后列表里才能标出「当前」，点它不会重新导入、打断恢复出来的当前歌
       playlist: playlist.currentPlaylist,
     };
