@@ -2,10 +2,11 @@
  * 漫游 / 聆听注意力交接引擎（docs/design/NEBULA_UI_SYSTEM.md §7.1）。
  *
  * 音乐在播放、用户静止 N 秒后进入「聆听」：星云让开，歌词成为主角；一动就回到「漫游」。
- * 引擎只做三件事：判断静止、跑 0→1 的交接曲线、把结果写到根元素上：
- *   --lk  交接进度（0 = 漫游，1 = 聆听）
- *   --lo  歌词层亮度（漫游 .82 → 聆听 1；「沉降」换层时先淡一下）
- *   --ls  歌词层缩放
+ * 引擎只做三件事：判断静止、跑 0→1 的交接曲线、把状态属性写到根元素、把进度变量直写到消费它们的目标节点上：
+ *   --lk  交接进度（0 = 漫游，1 = 聆听），直写到 6 个消费节点，不继承
+ *   --lo  歌词层亮度（漫游 .82 → 聆听 1；「沉降」换层时先淡一下），直写到 .lyrics-layer
+ *   --ls  歌词层缩放，直写到 .lyrics-layer
+ *   --bar-lk 播放条变淡进度，直写到 .player-surface 供其内部伪元素与子元素继承
  *   data-listen-style / data-listen-bar / data-listen / data-lk / data-lyr-top
  * 视觉全部由 CSS 读这些变量完成；「散开」的卡片位移由舞台帧循环读 listenBus 计算。
  * 用 data-* 而不用 class：根元素的 className 由 React 管理，命令式加的 class 可能被覆盖。
@@ -136,6 +137,26 @@ interface Tween {
   easeInOutExit: boolean;
 }
 
+type TargetKey = 'bgLayer' | 'stage3d' | 'lyricsLayer' | 'lyricsIntro' | 'centerBtn' | 'listenExit' | 'playerSurface';
+
+interface TargetSlot {
+  sel: string;
+  el: HTMLElement | null;
+  vals: Map<string, string>;
+}
+
+const TARGET_SELECTORS: Record<TargetKey, string> = {
+  bgLayer: '.bg-layer',
+  stage3d: '.stage-3d',
+  lyricsLayer: '.lyrics-layer',
+  lyricsIntro: '.lyrics-intro',
+  centerBtn: '.center-btn',
+  listenExit: '.listen-exit',
+  playerSurface: '.player-surface',
+};
+
+const TARGET_KEYS = Object.keys(TARGET_SELECTORS) as TargetKey[];
+
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeOut = (t: number): number => 1 - Math.pow(1 - t, 3);
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -178,6 +199,17 @@ export class ListenDirector {
   private tw: Tween | null = null;
   private raf = 0;
   private timer = 0;
+  private mo: MutationObserver | null = null;
+  private targetsDirty = true;
+  private readonly slots: Record<TargetKey, TargetSlot> = {
+    bgLayer: { sel: TARGET_SELECTORS.bgLayer, el: null, vals: new Map() },
+    stage3d: { sel: TARGET_SELECTORS.stage3d, el: null, vals: new Map() },
+    lyricsLayer: { sel: TARGET_SELECTORS.lyricsLayer, el: null, vals: new Map() },
+    lyricsIntro: { sel: TARGET_SELECTORS.lyricsIntro, el: null, vals: new Map() },
+    centerBtn: { sel: TARGET_SELECTORS.centerBtn, el: null, vals: new Map() },
+    listenExit: { sel: TARGET_SELECTORS.listenExit, el: null, vals: new Map() },
+    playerSurface: { sel: TARGET_SELECTORS.playerSurface, el: null, vals: new Map() },
+  };
   private readonly reduce =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -193,6 +225,14 @@ export class ListenDirector {
     }
     window.addEventListener('keydown', this.onKey, { passive: true, capture: true });
     this.timer = window.setInterval(this.check, CHECK_MS);
+    if (typeof MutationObserver !== 'undefined') {
+      // 监听 .app 直接子元素变化（如 BackgroundLayer 切背景类型替换 .bg-layer），稳态 k=1 时也能立即补写到新实例
+      this.mo = new MutationObserver(() => {
+        this.targetsDirty = true;
+        if (this.cfg.enabled && !this.travelDirect && this.k > 0.001) this.write();
+      });
+      this.mo.observe(this.root, { childList: true });
+    }
   }
 
   dispose(): void {
@@ -202,6 +242,8 @@ export class ListenDirector {
     }
     window.removeEventListener('keydown', this.onKey, { capture: true });
     window.clearInterval(this.timer);
+    this.mo?.disconnect();
+    this.mo = null;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.clearRoot();
@@ -260,20 +302,72 @@ export class ListenDirector {
 
   private travelDirect = false;
 
+  private querySlot(key: TargetKey): HTMLElement | null {
+    if (key === 'lyricsIntro') {
+      const ly = this.slots.lyricsLayer.el;
+      if (ly?.isConnected) return ly.querySelector<HTMLElement>(':scope > .lyrics-intro');
+    }
+    return this.root.querySelector<HTMLElement>(this.slots[key].sel);
+  }
+
+  private syncSlots(force = false): void {
+    if (!force && !this.targetsDirty) return;
+    this.targetsDirty = false;
+    for (const key of TARGET_KEYS) {
+      const slot = this.slots[key];
+      const next = this.querySlot(key);
+      if (next !== slot.el) {
+        slot.el = next;
+        slot.vals.clear();
+      }
+    }
+  }
+
+  private slotEl(key: TargetKey): HTMLElement | null {
+    const slot = this.slots[key];
+    if (!slot.el?.isConnected) {
+      const next = this.querySlot(key);
+      if (next !== slot.el) {
+        slot.el = next;
+        slot.vals.clear();
+      }
+    }
+    return slot.el;
+  }
+
+  private setSlotProp(key: TargetKey, prop: string, val: string): void {
+    const el = this.slotEl(key);
+    if (!el) return;
+    const vals = this.slots[key].vals;
+    if (vals.get(prop) !== val) {
+      el.style.setProperty(prop, val);
+      vals.set(prop, val);
+    }
+  }
+
+  private removeSlotProp(key: TargetKey, prop: string, force = false): void {
+    const slot = this.slots[key];
+    const el = this.slotEl(key);
+    if (el && (force || slot.vals.has(prop))) {
+      el.style.removeProperty(prop);
+    }
+    slot.vals.delete(prop);
+  }
+
   private clearTravelDirect(): void {
     if (!this.travelDirect) return;
     this.travelDirect = false;
-    const r = this.root;
-    for (const sel of ['.stage-3d', '.lyrics-layer', '.lyrics-intro', '.center-btn', '.listen-exit']) {
-      const el = r.querySelector<HTMLElement>(sel);
+    this.syncSlots(true);
+    for (const key of ['stage3d', 'lyricsLayer', 'lyricsIntro', 'centerBtn', 'listenExit'] as const) {
+      const el = this.slotEl(key);
       if (el) el.style.opacity = '';
     }
-    const ps = r.querySelector<HTMLElement>('.player-surface');
-    if (ps) ps.style.removeProperty('--lk');
+    this.removeSlotProp('playerSurface', '--bar-lk', true);
   }
 
   private clearRoot(): void {
     this.clearTravelDirect();
+    this.syncSlots(true);
     const d = this.root.dataset;
     delete d.listenStyle;
     delete d.listenBar;
@@ -282,7 +376,11 @@ export class ListenDirector {
     delete d.lkFull;
     delete d.lyrTop;
     delete d.listenPin;
-    for (const v of ['--lk', '--lo', '--ls']) this.root.style.removeProperty(v);
+    for (const key of TARGET_KEYS) {
+      for (const v of ['--lk', '--lo', '--ls', '--bar-lk']) {
+        this.removeSlotProp(key, v, true);
+      }
+    }
     listenBus.k = 0;
     listenBus.target = 0;
   }
@@ -430,32 +528,33 @@ export class ListenDirector {
   };
 
   private write(): void {
-    const s = this.root.style;
     const d = this.root.dataset;
     const isTravel = document.documentElement.dataset.stageMode === 'travel';
     // 穿行过渡全程（只要 tw 在跑，包括 easeInOut 首尾 k≈1 / k≈0 的几帧）都走直写通道，
-    // 杜绝首尾帧落回根元素改 --lk/--lo/--ls 触发 1500+ 节点全树样式重算
+    // 杜绝首尾帧写变化触发多余重算
     const mid = !!this.tw;
     if (isTravel && mid) {
-      // 穿行过渡期：直接写 5 个合成层节点的 opacity，避免每帧在 .app 上改 --lk/--lo/--ls 导致整棵 140 卡星云子树全量样式重算
+      // 穿行过渡期：直接写 5 个合成层节点的 opacity；播放条写 --bar-lk
       this.travelDirect = true;
-      const r = this.root;
+      this.syncSlots();
       const inv = (this.mode === 'roam' ? Math.max(0.001, 1 - this.k) : 1 - this.k).toFixed(4);
       const ks = this.k.toFixed(4);
-      const st = r.querySelector<HTMLElement>('.stage-3d');
+      const st = this.slotEl('stage3d');
       if (st) st.style.opacity = inv;
-      const ly = r.querySelector<HTMLElement>('.lyrics-layer');
+      const ly = this.slotEl('lyricsLayer');
       if (ly) ly.style.opacity = inv;
-      const intro = r.querySelector<HTMLElement>('.lyrics-intro');
+      const intro = this.slotEl('lyricsIntro');
       if (intro) intro.style.opacity = (0.92 * (1 - this.k)).toFixed(4);
-      const cb = r.querySelector<HTMLElement>('.center-btn');
+      const cb = this.slotEl('centerBtn');
       if (cb) cb.style.opacity = inv;
       if (this.cfg.pin) {
-        const ex = r.querySelector<HTMLElement>('.listen-exit');
+        const ex = this.slotEl('listenExit');
         if (ex) ex.style.opacity = ks;
-      } else if (this.cfg.dimBar) {
-        const ps = r.querySelector<HTMLElement>('.player-surface');
-        if (ps) ps.style.setProperty('--lk', ks);
+      }
+      if (this.cfg.dimBar && !this.cfg.pin) {
+        this.setSlotProp('playerSurface', '--bar-lk', ks);
+      } else {
+        this.removeSlotProp('playerSurface', '--bar-lk');
       }
       if (!d.lk) d.lk = 'on';
       // 退回漫游时首帧立刻解除 data-lk-full 并给 0.001 透明度，让 .stage-3d（140 卡）在 easeInOut 起步静止期完成 GPU 唤醒，杜绝飞行中段掉帧
@@ -468,6 +567,7 @@ export class ListenDirector {
       return;
     }
     this.clearTravelDirect();
+    this.syncSlots();
     if (this.mode === 'roam') {
       if (d.listen) delete d.listen;
       if (d.listenPin) delete d.listenPin;
@@ -475,9 +575,19 @@ export class ListenDirector {
     const lkS = this.k.toFixed(4);
     const loS = this.lyrOp.toFixed(4);
     const lsS = (1 + (this.cfg.style === 'sink' ? 0.04 : 0.03) * this.k).toFixed(4);
-    if (s.getPropertyValue('--lk') !== lkS) s.setProperty('--lk', lkS);
-    if (s.getPropertyValue('--lo') !== loS) s.setProperty('--lo', loS);
-    if (s.getPropertyValue('--ls') !== lsS) s.setProperty('--ls', lsS);
+    this.setSlotProp('bgLayer', '--lk', lkS);
+    this.setSlotProp('stage3d', '--lk', lkS);
+    this.setSlotProp('lyricsLayer', '--lk', lkS);
+    this.setSlotProp('lyricsLayer', '--lo', loS);
+    this.setSlotProp('lyricsLayer', '--ls', lsS);
+    this.setSlotProp('lyricsIntro', '--lk', lkS);
+    this.setSlotProp('centerBtn', '--lk', lkS);
+    this.setSlotProp('listenExit', '--lk', lkS);
+    if (this.cfg.dimBar && !this.cfg.pin) {
+      this.setSlotProp('playerSurface', '--bar-lk', lkS);
+    } else {
+      this.removeSlotProp('playerSurface', '--bar-lk');
+    }
     if (this.k > 0.001) {
       if (!d.lk) d.lk = 'on';
     } else if (d.lk) {

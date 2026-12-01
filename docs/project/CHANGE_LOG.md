@@ -6,6 +6,29 @@
 
 ---
 
+## #363 — 2026-12-01 — 聆听交接变量改为不继承直写消费节点
+
+- 目标：消除漫游 / 聆听交接期（散开 / 沉降 / 退潮 / 版面）每帧向 `.app` 写 `--lk`/`--lo`/`--ls` 与向 `:root` 写 `--sdep`/`--sopen` 引发的 1600+ 节点整页样式重算，把 `stage-part` 拉回 P95 ≤ 17.5 ms、≥25 ms < 2% 合格线，默认观感与交互零变化。
+- 改动：
+  - `src/styles.css`：将 `--lk`、`--lo`、`--ls`、`--sopen` 注册为 `@property ... inherits: false`，`--sdep` 注册为 `syntax: '*'; inherits: false`（不设 `initial-value` 以保留常规 `var(--sdep, 1)` 与版面 `var(--sdep, 1.29)` 双回退）；播放条变淡规则改为在 `.player-surface` 上读取可继承的 `--bar-lk`；在 `src/styles.css` 与 `src/components/travel-stage.css` 补充 `[data-lk-full] .lyrics-intro { opacity: 0; transition: none; }` 稳态兜底。
+  - `src/lib/listenMode.ts`：不再往 `.app` 写 `--lk`/`--lo`/`--ls`；`ListenDirector` 用缓存槽位直写 7 个消费节点（`.bg-layer` / `.stage-3d` / `.lyrics-layer` / `.lyrics-intro` / `.center-btn` / `.listen-exit` / `.player-surface`，`--bar-lk` 仅在 `dimBar && !pin` 时写入，其余及 `clearRoot()` 清理），通过 `isConnected` 与 `.app` 直接子元素 `MutationObserver` 检测节点实例替换后自动重置缓存重写入；`travelDirect` 与 `clearTravelDirect()` 同步改 `--bar-lk`。
+  - `src/components/LyricsLayer.tsx`：`--sdep`/`--sopen` 从 `:root` 改直写到 `.stage-3d`/`.bg-layer`（同样监听节点替换重写入）；`.lyrics-intro` 挂载或切歌时在 `useLayoutEffect` 同步 `listenBus.k` 写 `--lk`。
+  - `scripts/qa.cjs`：5 处内联样式读点同步迁至 `.stage-3d` / `.bg-layer`。
+- 数据（改前 `#362` → 改后 `#363`；外接屏 2560×1440 240 Hz、窗口 1440×900，A B B A 交替）：
+  - `stage-part`（每版 6 段）：P95 **20.9 → 16.7 ms**（逐段 `20.9/20.9/24.9/25/20.9/20.9` → `16.7/16.6/16.7/16.7/16.7/16.7`），≥25 ms 帧 **3.436% → 0.49%**，≥50 ms 窗数 **1 → 0**，超过两周期 29.496% → 33.35%，判定 **通过**。
+  - `stage-drag`（每版 6 段）：P95 **8.4 → 8.4 ms**，≥25 ms 0.086% → 0.113%，两周期 8.797% → 8.777%（持平）。
+  - 单段 trace（`part`，每版 2 段）：整页样式重算（`full`，>500 元素）**75 / 73 次（720 / 698 ms）→ 2 / 2 次（17 / 17 ms）**；全部样式重算 **992 / 961 ms（12.45 万 / 12.16 万元素）→ 617 / 617 ms（3.49 万 / 3.54 万元素）**；主线程忙时 **1921 / 1859 → 1633 / 1658 ms**（主帧数 291 / 280 → 322 / 329）；GPU 忙时 1856 / 1820 → 1857 / 1857 ms，渲染通道 38 / 37 → 38 / 37（显卡侧未动）。
+  - `pnpm qa:perf --groups=stage,lyrics`（240 Hz，共 12 项）：`stage` 5 项全通过（`stage-part` P95 **16.7 ms**、≥25 ms 1.149%、≥50 ms 0 窗）；`lyrics-roam` / `lyrics-listen-space` / `lyrics-switch` / `travel-enter` / `travel-playing` 全部通过（P95 4.3–8.4 ms）；`travel-switch`（P95 8.4 ms，3 窗含 ≥50 ms）与 `travel-exit`（P95 12.6 ms，≥25 ms 3.15%）属既有穿行项，未改动。
+- 等价验证：
+  - 无头 Chrome（`lk-headless.cjs`，`step4` vs `step5-lk` 构建 CSS）：覆盖 `part`/`sink`/`ebb`/`page`/`travel`、`k = 0..1`、`sdep = unset/0.58/1.13`、`sopen = 0/0.6`、`dimBar`/`pin`/`lsOpen` 共 **325 组状态，差异 0 处**；`--sdep` 未设置时常规回退 `1`（`brightness(0.38)`）、版面回退 `1.29`（`brightness(0.2002)`），`.music-card` 不继承 `--sdep`/`--lk`；`page`/`travel` 稳态 `[data-lk-full] .lyrics-intro` 计算透明度均为 `0`。
+  - 真机绘制后读数（`lk-curves.cjs`，`rAF` + `setTimeout(0)`）：`part`/`sink`/`ebb`/`part-dim`（播放条变淡 0.7）/`part-pin`（`.listen-exit` 淡入 1）五组下 6 个目标节点稳态最大绝对差均为 **0**，中点随进度平滑一致；`part-pin` 稳态切换自定义背景后 `.bg-layer` 保留 `--lk: 1.0000`、`--sopen: 0.062`，滤镜前后一致。
+  - 静态画面（`compare.cjs` `visual`）：`idle` / `hover` / `unhover` 卡片样式差异 **0/140**。
+- 隔离：全部前台测试使用临时资料副本，`%TEMP%\nebula-perf-*` 测完已归零；壁纸替身 `wallpaperStub === 2` 全部命中，本机 `wallpaper64`（PID `18524`）前后未变。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm build:desktop` 全部通过，控制台零错误；仓库外脚本与对照产物留存 `work\perf\`，未进仓库。
+- 遗留：`travel-switch` 与 `travel-exit` 为穿行既有性能项，留待穿行专项处理。
+
+---
+
 ## #362 — 2026-12-01 — 散开交接的卡片明暗由帧循环缓动
 
 - 目标：聆听「散开」交接中，卡片明暗的目标值几乎每帧在变，`transition: filter .45s ease` 要让浏览器每帧给每张卡打断、重建一次过渡。改由舞台帧循环按同一套规则自己算（目标一变就从当前值重起 0.45 s ease，目标不变就走完），观感目标不变，不加开关。

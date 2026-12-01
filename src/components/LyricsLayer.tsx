@@ -210,6 +210,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   const containerRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const lightRef = useRef<HTMLElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
   const elRefs = useRef(new Map<number, HTMLSpanElement>());
   const lineDoms = useRef(new Map<number, LineDom>());
   const flights = useRef(new Map<number, Flight>());
@@ -284,6 +285,15 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息
   const introVisible = !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
 
+  // 稳态 k=1 下切歌新挂载 .lyrics-intro 时同步当前 --lk，避免按 initial-value: 0 闪显
+  useLayoutEffect(() => {
+    const el = introRef.current;
+    if (!el) return;
+    if (listenBus.enabled && listenBus.k > 0.001) {
+      el.style.setProperty('--lk', listenBus.k.toFixed(4));
+    }
+  }, [introVisible, songKey]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -319,7 +329,34 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
     let wroteVars = false;
     let lastSdep = '';
     let lastSopen = '';
-    const rootStyle = document.documentElement.style;
+    const appEl = container.closest<HTMLElement>('.app') ?? document.querySelector<HTMLElement>('.app');
+    let stageEl: HTMLElement | null = (appEl ?? document).querySelector<HTMLElement>('.stage-3d');
+    let bgEl: HTMLElement | null = (appEl ?? document).querySelector<HTMLElement>('.bg-layer');
+    let domTargetsDirty = false;
+    const domObserver =
+      appEl && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            domTargetsDirty = true;
+          })
+        : null;
+    if (domObserver && appEl) domObserver.observe(appEl, { childList: true });
+    const syncTargets = (force = false) => {
+      if (force || domTargetsDirty || !stageEl?.isConnected) {
+        const nextStage = (appEl ?? document).querySelector<HTMLElement>('.stage-3d');
+        if (nextStage !== stageEl) {
+          stageEl = nextStage;
+          lastSdep = '';
+        }
+      }
+      if (force || domTargetsDirty || !bgEl?.isConnected) {
+        const nextBg = (appEl ?? document).querySelector<HTMLElement>('.bg-layer');
+        if (nextBg !== bgEl) {
+          bgEl = nextBg;
+          lastSopen = '';
+        }
+      }
+      domTargetsDirty = false;
+    };
 
     // —— 漫游 / 字幕 ↔ 听音空间双向一镜到底（共用 lib/listen/flyTransition.ts）——
     let lsPrev = !!lsOpenRef.current;
@@ -737,16 +774,17 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         stageShapeBus.gap = st.gap;
         stageShapeBus.sinkDepth = depth;
         stageShapeBus.sinkPos = posK;
-        // 仅在非穿行且处于聆听/交接中才写根元素 --sdep / --sopen；穿行与漫游态零规则读取它们，避免每帧使 140 卡星云整棵树样式失效
+        // 仅在非穿行且处于聆听/交接中才直接写目标节点的 --sdep / --sopen；穿行与漫游态零规则读取它们，避免向卡片子树继承
         if (!lsBusy && !travelMode && listenBus.enabled && listenBus.k > 0.001) {
+          syncTargets();
           const sdep = depth.toFixed(3);
           const sopen = sk.open.toFixed(3);
-          if (sdep !== lastSdep) {
-            rootStyle.setProperty('--sdep', sdep);
+          if (stageEl && sdep !== lastSdep) {
+            stageEl.style.setProperty('--sdep', sdep);
             lastSdep = sdep;
           }
-          if (sopen !== lastSopen) {
-            rootStyle.setProperty('--sopen', sopen);
+          if (bgEl && sopen !== lastSopen) {
+            bgEl.style.setProperty('--sopen', sopen);
             lastSopen = sopen;
           }
           wroteVars = true;
@@ -756,8 +794,9 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         gapK = 0;
         stageShapeBus.lk = 0;
         if (wroteVars) {
-          rootStyle.removeProperty('--sdep');
-          rootStyle.removeProperty('--sopen');
+          syncTargets(true);
+          stageEl?.style.removeProperty('--sdep');
+          bgEl?.style.removeProperty('--sopen');
           lastSdep = '';
           lastSopen = '';
           wroteVars = false;
@@ -1044,8 +1083,10 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       // 卸载 / 重建循环时把升级写出去的状态收回（下一轮循环第一帧会重新写）
       stageShapeBus.on = false;
       stageShapeBus.lk = 0;
-      rootStyle.removeProperty('--sdep');
-      rootStyle.removeProperty('--sopen');
+      domObserver?.disconnect();
+      syncTargets(true);
+      stageEl?.style.removeProperty('--sdep');
+      bgEl?.style.removeProperty('--sopen');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, relayoutKey]);
@@ -1078,7 +1119,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       >
         <i ref={lightRef} className="fl-light" aria-hidden="true" />
         {introVisible && (
-          <div className="lyrics-intro">
+          <div ref={introRef} className="lyrics-intro">
             <div className="li-title">{songTitle}</div>
             {songArtist && <div className="li-artist">{songArtist}</div>}
           </div>

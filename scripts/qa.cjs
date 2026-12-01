@@ -1600,11 +1600,12 @@ async function main() {
   // 漫游歌词升级（样张 M，fe/next）：聆听中段落引擎在写星云的压暗倍数，字的光在；舞台实验室里关掉后回到旧样子
   await page.waitForTimeout(500);
   const shapeOn = await page.evaluate(() => {
-    const root = document.documentElement.style;
+    const stageStyle = document.querySelector('.stage-3d')?.style;
+    const bgStyle = document.querySelector('.bg-layer')?.style;
     const light = document.querySelector('.lyrics-layer .fl-light');
     return {
-      sdep: root.getPropertyValue('--sdep'),
-      sopen: root.getPropertyValue('--sopen'),
+      sdep: stageStyle?.getPropertyValue('--sdep') ?? '',
+      sopen: bgStyle?.getPropertyValue('--sopen') ?? '',
       attr: document.querySelector('.lyrics-layer')?.hasAttribute('data-shape') ?? false,
       light: !!light,
       stageFilter: getComputedStyle(document.querySelector('.stage-3d')).filter,
@@ -1615,7 +1616,7 @@ async function main() {
   await page.evaluate(() => [...document.querySelectorAll('.space-lab .sl-row')].find((b) => b.textContent.includes('段落'))?.click());
   await page.waitForTimeout(300);
   const shapeOff = await page.evaluate(() => ({
-    sdep: document.documentElement.style.getPropertyValue('--sdep'),
+    sdep: document.querySelector('.stage-3d')?.style.getPropertyValue('--sdep') ?? '',
     attr: document.querySelector('.lyrics-layer')?.hasAttribute('data-shape') ?? false,
     panel: !!document.querySelector('.space-lab'),
     pressed: [...document.querySelectorAll('.space-lab .sl-row')].find((b) => b.textContent.includes('段落'))?.getAttribute('aria-pressed') ?? null,
@@ -1641,7 +1642,7 @@ async function main() {
     await page
       .waitForFunction(
         () => {
-          const v = parseFloat(document.querySelector('.app')?.style.getPropertyValue('--lk') || '0');
+          const v = parseFloat(document.querySelector('.stage-3d')?.style.getPropertyValue('--lk') || '0');
           return v > 0.35 && v < 0.75;
         },
         null,
@@ -1657,7 +1658,7 @@ async function main() {
       const same = fls.filter((f) => norm(f.textContent) === norm(text));
       const others = fls.filter((f) => norm(f.textContent) !== norm(text));
       return {
-        lk: parseFloat(document.querySelector('.app')?.style.getPropertyValue('--lk') || '0'),
+        lk: parseFloat(document.querySelector('.stage-3d')?.style.getPropertyValue('--lk') || '0'),
         spans: m ? m.querySelectorAll('.lpm-a .lpm-u').length : 0,
         clonesB: m ? m.querySelectorAll('.lpm-b .lpm-u').length : 0,
         text,

@@ -64,6 +64,13 @@ body {
 @property --acc-l { syntax: '<color>'; inherits: false; initial-value: rgb(201 207 219); }
 /* 玻璃加深系数同理：玻璃面读 --tint-l 并过渡 0.8s；给玻璃面另写 transition 时要带上它 */
 @property --tint-l { syntax: '<number>'; inherits: false; initial-value: 0; }
+/* 漫游 / 聆听交接逐帧变量：只由实际读取它们的几个容器节点消费，禁止向 140 张卡片子树继承 */
+@property --lk { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --lo { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --ls { syntax: '<number>'; inherits: false; initial-value: 1; }
+/* --sdep 在常规模式回退 1、版面模式回退 1.29，必须用 syntax: '*' 不设 initial-value 以保留各自 fallback */
+@property --sdep { syntax: '*'; inherits: false; }
+@property --sopen { syntax: '<number>'; inherits: false; initial-value: 0; }
 
 :root {
   /* 文字（§5.1） */
@@ -3235,6 +3242,10 @@ body {
   opacity: calc(0.92 * (1 - var(--lk)));
   transition: none;
 }
+:root[data-stage-mode='page'] .app[data-lk-full] .lyrics-intro {
+  opacity: 0;
+  transition: none;
+}
 
 /* 前奏 / 纯音乐时居中的歌名：同样用衬线 Display，不发光（§6 发光授权只给正在唱的字） */
 .lyrics-intro .li-title {
@@ -4502,8 +4513,8 @@ body {
 
 /* ============================================================
    漫游 / 聆听交接（NEBULA_UI_SYSTEM §7.1）
-   lib/listenMode 写在根元素 .app 上：--lk（0 漫游 → 1 聆听）、--lo（歌词层亮度）、--ls（歌词层缩放）；
-   data-listen-style（交接启用时）、data-lk（交接进行中或聆听中）、data-listen（聆听中）、data-lyr-top、data-listen-bar
+   lib/listenMode 只往实际消费它们的目标节点直写 --lk / --lo / --ls（不继承），播放条子元素读取 .player-surface 上的 --bar-lk；
+   根元素 .app 仅写状态属性 data-listen-style / data-lk / data-lk-full / data-listen / data-lyr-top / data-listen-bar / data-listen-pin
    ============================================================ */
 
 /* 歌词层：聆听时略微放大；--lo 只在换层时先淡一下（漫游时的「氛围 / 字幕」由 LyricsLayer 自己按 --lk 处理，#124）。
@@ -4587,7 +4598,7 @@ body {
    不能给 .player-surface 本身设 opacity，否则它会成为 ::before 的背景采样边界，玻璃采不到背后的画面 */
 .app[data-listen-bar='dim'][data-lk]:not([data-listen-pin]) .player-surface::before,
 .app[data-listen-bar='dim'][data-lk]:not([data-listen-pin]) .player-surface > * {
-  opacity: calc(1 - 0.3 * var(--lk));
+  opacity: calc(1 - 0.3 * var(--bar-lk, 0));
 }
 
 /* 「回到中心」在聆听时整个退场（2026-11-16）：星云已经让开，回到中心没有可做的；跟着交接曲线淡出，一动就回来 */
