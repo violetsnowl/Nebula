@@ -951,15 +951,21 @@ body {
   padding-left: 2px;
   opacity: 0;
   transform: translateY(6px) scale(0.7);
+  /* 平时整个退出绘制：透明度为 0 时背景模糊仍让每张卡各占两个合成通道（一屏约 190 个）。
+     淡出走完才隐藏（visibility 延迟 0.3s），悬停时立刻显出来 */
+  visibility: hidden;
   transition:
     opacity 0.3s ease,
-    transform 0.3s cubic-bezier(0.16, 0.84, 0.44, 1);
+    transform 0.3s cubic-bezier(0.16, 0.84, 0.44, 1),
+    visibility 0s linear 0.3s;
   pointer-events: none;
 }
 
 .music-card.is-hovered .play-chip {
+  visibility: visible;
   opacity: 1;
   transform: translateY(0) scale(1);
+  transition-delay: 0s;
 }
 
 /* 标题 / 歌手：封面下方、无底板（§8.1）；只在焦点圈内（--meta-a，由舞台每帧写入）或 hover 时显示 */
@@ -4619,8 +4625,10 @@ body {
 }
 
 .app[data-lk] .music-card.is-hovered .play-chip {
+  visibility: hidden;
   opacity: 0;
   transform: translateY(6px) scale(0.7);
+  transition-delay: 0s, 0s, 0.3s;
 }
 
 .app[data-lk] .music-card.is-hovered .meta {
