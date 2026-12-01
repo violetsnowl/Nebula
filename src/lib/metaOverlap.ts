@@ -31,10 +31,10 @@ export interface MetaBox {
   id: number;
   /** 调用方挂自己的元素引用，结果按它写回（本文件不读写 DOM）。 */
   el: HTMLElement | null;
-  /** 卡片盒左上角的屏幕坐标（变换前），即 --x / --y。 */
+  /** 卡片盒左上角的屏幕坐标（变换前），即 --card-x / --card-y。 */
   x: number;
   y: number;
-  /** 最终缩放（--scale）。 */
+  /** 最终缩放（--card-scale）。 */
   s: number;
   /** 旋转角度（度，即 --rz）。 */
   rot: number;

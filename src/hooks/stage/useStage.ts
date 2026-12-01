@@ -366,9 +366,9 @@ export function useStage({
         mountedA[q.id] = 1; // 画布与 DOM 同帧互斥，杜绝双画重影
       }
       if (spawnSet?.has(q.id)) {
-        el.style.setProperty('--x', `${vw / 2 - CARD_WIDTH / 2}px`);
-        el.style.setProperty('--y', `${vh / 2 - CARD_HEIGHT / 2}px`);
-        el.style.setProperty('--scale', '0.9');
+        el.style.setProperty('--card-x', `${vw / 2 - CARD_WIDTH / 2}px`);
+        el.style.setProperty('--card-y', `${vh / 2 - CARD_HEIGHT / 2}px`);
+        el.style.setProperty('--card-scale', '0.9');
         el.style.setProperty('--card-a', '1');
         el.style.setProperty('--meta-a', '1');
         el.style.zIndex = '1';
@@ -390,9 +390,9 @@ export function useStage({
       const scale = Math.min(3.4, q.s);
       const x = sx - CARD_WIDTH / 2;
       const y = sy - CARD_HEIGHT / 2;
-      el.style.setProperty('--x', `${x}px`);
-      el.style.setProperty('--y', `${y}px`);
-      el.style.setProperty('--scale', String(scale));
+      el.style.setProperty('--card-x', `${x}px`);
+      el.style.setProperty('--card-y', `${y}px`);
+      el.style.setProperty('--card-scale', String(scale));
       el.style.setProperty('--card-a', airA.toFixed(3));
       let lit = 0;
       if (lightK > 0.01) {

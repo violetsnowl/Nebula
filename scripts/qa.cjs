@@ -342,7 +342,7 @@ async function main() {
   const beforeDrag = await page.evaluate(() => {
     const el = document.querySelector('.music-card');
     return {
-      x: el?.style.getPropertyValue('--x'),
+      x: el?.style.getPropertyValue('--card-x'),
       pan: window.__nebula?.pan(),
     };
   });
@@ -354,13 +354,13 @@ async function main() {
   const afterDrag = await page.evaluate(() => {
     const el = document.querySelector('.music-card');
     return {
-      x: el?.style.getPropertyValue('--x'),
+      x: el?.style.getPropertyValue('--card-x'),
       pan: window.__nebula?.pan(),
       mounted: document.querySelectorAll('.music-card').length,
     };
   });
-  log('拖拽前 pan / 卡片--x', `${JSON.stringify(beforeDrag.pan)} / ${beforeDrag.x}`);
-  log('拖拽后 pan / 卡片--x', `${JSON.stringify(afterDrag.pan)} / ${afterDrag.x}`);
+  log('拖拽前 pan / 卡片--card-x', `${JSON.stringify(beforeDrag.pan)} / ${beforeDrag.x}`);
+  log('拖拽后 pan / 卡片--card-x', `${JSON.stringify(afterDrag.pan)} / ${afterDrag.x}`);
   log('拖拽后挂载数', afterDrag.mounted);
 
   // ---------- 7) 缩放下限 + 首尾相接 ----------
@@ -738,7 +738,7 @@ async function main() {
       const n = window.__nebula;
       const st = document.querySelector('.stage-3d');
       const cards = [...document.querySelectorAll('.stage-3d .music-card')];
-      const bad = cards.filter((c) => !Number.isFinite(parseFloat(c.style.getPropertyValue('--x')))).length;
+      const bad = cards.filter((c) => !Number.isFinite(parseFloat(c.style.getPropertyValue('--card-x')))).length;
       const sp = n.space();
       const ids = cards.map((c) => c.getAttribute('data-song-id'));
       return {

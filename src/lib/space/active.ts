@@ -75,10 +75,10 @@ export function boundedCardStyle(card: CardSpec, pan: { x: number; y: number }, 
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const p = project(card.x + CARD_WIDTH / 2, card.y + CARD_HEIGHT / 2, { x: pan.x, y: pan.y, zoom, vw, vh }, lensDelta(getSpaceLab().lens, zoom), tmp, active?.period ?? 0);
   return {
-    '--x': `${p.sx - CARD_WIDTH / 2}px`,
-    '--y': `${p.sy - CARD_HEIGHT / 2}px`,
+    '--card-x': `${p.sx - CARD_WIDTH / 2}px`,
+    '--card-y': `${p.sy - CARD_HEIGHT / 2}px`,
     '--rz': '0deg',
-    '--scale': Math.min(3.4, p.s),
+    '--card-scale': Math.min(3.4, p.s),
     '--card-filter': 'none',
     '--meta-a': p.u < 0.3 && zoom > 0.55 ? 1 : 0,
     '--card-a': (Number.isNaN(frameAlpha[card.id] ?? NaN) ? airAlpha(p.u) : frameAlpha[card.id]!).toFixed(3),
