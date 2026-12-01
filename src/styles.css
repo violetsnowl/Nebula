@@ -62,6 +62,8 @@ body {
 @property --e3-l { syntax: '<color>'; inherits: false; initial-value: rgb(77 80 86); }
 @property --ebase-l { syntax: '<color>'; inherits: false; initial-value: rgb(6 7 8); }
 @property --acc-l { syntax: '<color>'; inherits: false; initial-value: rgb(201 207 219); }
+/* 玻璃加深系数同理：玻璃面读 --tint-l 并过渡 0.8s；给玻璃面另写 transition 时要带上它 */
+@property --tint-l { syntax: '<number>'; inherits: false; initial-value: 0; }
 
 :root {
   /* 文字（§5.1） */
@@ -92,8 +94,7 @@ body {
   --g3-rim: 0.55;
   --g3-sat: 1.6;
   --g3-spec: 1;
-  /* 亮背景自适应加深 0.8s（换歌时环境换色 1.4s 挂在用色元素上，见上面的本地别名） */
-  transition: --tint-adapt 0.8s ease;
+  /* 换歌换色 1.4s、亮背景自适应加深 0.8s 都挂在用到它们的元素上（见上面的本地别名），根节点只瞬间换值 */
 }
 
 /* G1 主玻璃：中性压暗 + 散射 + 边缘折射（--glass-filter 由 GlassManager 写入）+ 内侧亮边。
@@ -107,7 +108,7 @@ body {
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background: rgba(0, 0, 0, calc(var(--g1-tint) + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g1-tint) + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g1-blur)) saturate(var(--g1-sat)) brightness(1.05);
   backdrop-filter: blur(var(--g1-blur)) var(--glass-filter, blur(0px)) saturate(var(--g1-sat)) brightness(1.05);
   box-shadow:
@@ -116,17 +117,21 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, calc(var(--g1-rim) * 0.35)),
     0 2px 6px rgba(0, 0, 0, 0.22),
     0 22px 56px rgba(0, 0, 0, 0.34);
+  --tint-l: var(--tint-adapt);
+  transition: --tint-l 0.8s ease;
 }
 
 /* G2 透镜球（≤48px 圆形按钮）：材质直接画在元素上（它内部没有需要采样背景的弹层） */
 .glass-g2 {
-  background: rgba(0, 0, 0, calc(var(--g2-tint) + 0.08 + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g2-tint) + 0.08 + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g2-blur)) saturate(var(--g2-sat)) brightness(1.05);
   backdrop-filter: blur(var(--g2-blur)) var(--glass-filter, blur(0px)) saturate(var(--g2-sat)) brightness(1.05);
   box-shadow:
     inset 0 0 1px 1px rgba(255, 255, 255, calc(var(--g2-rim) * 0.7)),
     inset 0 0 8px 2px rgba(255, 255, 255, calc(var(--g2-rim) * 0.18)),
     0 6px 16px rgba(0, 0, 0, 0.35);
+  --tint-l: var(--tint-adapt);
+  transition: --tint-l 0.8s ease;
 }
 
 /* G3 浓玻璃：两侧面板 / 弹窗 / 弹层 / 菜单（样张 G，2026-11-13）。
@@ -136,7 +141,7 @@ body {
    - 浅色背景自适应加深按全额（原来是一半）：浅色壁纸下面板小字也要清楚。
    材质直接画在元素上（不像 G1 画在 ::before）：播放队列弹层本身是滚动容器，画在伪元素上会跟着内容滚走。 */
 .glass-g3 {
-  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
   backdrop-filter: blur(var(--g3-blur)) var(--glass-filter, blur(0px)) saturate(var(--g3-sat)) brightness(1.05);
   box-shadow:
@@ -144,6 +149,8 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, calc(var(--g3-rim) * 0.4 * var(--g3-spec))),
     inset 0 0 calc(14px + 8px * var(--g3-spec)) calc(3px + 1px * var(--g3-spec)) rgba(255, 255, 255, calc(var(--g3-rim) * (0.16 - 0.04 * var(--g3-spec)))),
     0 12px 32px rgba(0, 0, 0, 0.4);
+  --tint-l: var(--tint-adapt);
+  transition: --tint-l 0.8s ease;
 }
 
 /* 液态受光边：1px 渐变描边，左上亮、右下弱（光从左上来）；磨砂 / 降级时 --g3-spec = 0 */
@@ -976,7 +983,11 @@ body {
   visibility: visible;
   opacity: 1;
   transform: translateY(0) scale(1);
-  transition-delay: 0s;
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s cubic-bezier(0.16, 0.84, 0.44, 1),
+    visibility 0s linear 0s,
+    --tint-l 0.8s ease;
 }
 
 /* 标题 / 歌手：封面下方、无底板（§8.1）；只在焦点圈内（--meta-a，由舞台每帧写入）或 hover 时显示 */
@@ -1122,7 +1133,7 @@ body {
   overflow: hidden auto;
   padding: 8px;
   /* §9.3：结果下拉 = G3，圆角 r-lg */
-  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
   backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
   border: none;
@@ -1131,6 +1142,8 @@ body {
     inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.62)),
     inset 0 0 14px 3px rgba(255, 255, 255, calc(var(--g3-rim) * 0.16)),
     0 24px 60px rgba(0, 0, 0, 0.45);
+  --tint-l: var(--tint-adapt);
+  transition: --tint-l 0.8s ease;
 }
 
 .search-drop-count {
@@ -2881,7 +2894,7 @@ body {
   z-index: 400;
   padding: 8px 16px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat));
   backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat));
   border: none;
@@ -2894,6 +2907,8 @@ body {
     inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.62)),
     0 12px 32px rgba(0, 0, 0, 0.4);
   animation: mode-toast-in 0.16s var(--ease-std);
+  --tint-l: var(--tint-adapt);
+  transition: --tint-l 0.8s ease;
 }
 
 @keyframes mode-toast-in {
@@ -4297,7 +4312,7 @@ body {
   color: rgba(236, 238, 241, 0.78);
   line-height: 1;
   cursor: pointer;
-  transition: left 0.44s var(--ease-std);
+  transition: left 0.44s var(--ease-std), --tint-l 0.8s ease;
 }
 
 .app[data-ls] .center-btn {
@@ -4676,12 +4691,13 @@ body {
   position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
   max-width: 260px; padding: 5px 9px; border-radius: 10px;
   font-size: 12px; line-height: 1.4; color: var(--fg); white-space: nowrap;
-  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-adapt)));
+  background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
   -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat));
   backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat));
   box-shadow: inset 0 0 1.5px 1px rgba(255,255,255, calc(var(--g3-rim) * 0.62)), 0 8px 24px rgba(0,0,0,.35);
   opacity: 0; transform: translateY(2px);
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity 0.12s ease, transform 0.12s ease, --tint-l 0.8s ease;
+  --tint-l: var(--tint-adapt);
 }
 .tooltip-bubble.is-visible { opacity: 1; transform: none; }
 /* 横向出提示（审查第 18 条，data-tip-side=right / left）：侧边小球贴着屏幕边，提示往画面内侧出，
@@ -4689,7 +4705,7 @@ body {
 .tooltip-bubble[data-side='right'] { transform: translateX(-4px); }
 .tooltip-bubble[data-side='left'] { transform: translateX(4px); }
 .tooltip-bubble[data-side].is-visible { transform: none; }
-@media (prefers-reduced-motion: reduce) { .tooltip-bubble, .tooltip-bubble[data-side] { transition: opacity 0.12s ease; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tooltip-bubble, .tooltip-bubble[data-side] { transition: opacity 0.12s ease, --tint-l 0.8s ease; transform: none; } }
 
 /* 性能降级第 4 级（NEBULA_UI_SYSTEM §3.7）：停掉环境光漂移和雾中封面的呼吸（lib/perf 写根节点 data-perf） */
 [data-perf='4'] .bg-env .env-blob,
@@ -4786,7 +4802,8 @@ body {
   transition:
     color 0.18s var(--ease-std),
     background 0.2s ease,
-    box-shadow 0.2s ease;
+    box-shadow 0.2s ease,
+    --tint-l 0.8s ease;
 }
 
 .sd-orb-icon {
@@ -4853,7 +4870,8 @@ body {
     transform 0.28s var(--ease-std),
     opacity 0.28s var(--ease-std),
     height 0.32s var(--ease-std),
-    visibility 0s linear 0.28s;
+    visibility 0s linear 0.28s,
+    --tint-l 0.8s ease;
 }
 
 .sd-panel.sd-left {
@@ -4884,7 +4902,8 @@ body {
   transition:
     transform 0.28s var(--ease-std),
     opacity 0.28s var(--ease-std),
-    visibility 0s;
+    visibility 0s,
+    --tint-l 0.8s ease;
 }
 
 .sd-scroll {
@@ -4901,5 +4920,9 @@ body {
   .sd-seam,
   .sd-orb-icon {
     transition: none !important;
+  }
+  /* 减弱动效时加深照旧过渡 */
+  .sd-panel {
+    transition: --tint-l 0.8s ease !important;
   }
 }
