@@ -16,7 +16,6 @@ contextBridge.executeInMainWorld({ args: [config.renderer], func: (settings) => 
   set('player', { ...read('player'), muted: true, mode: 'sequential' });
   for (const key of ['perf-priority', 'ui-hide-cards', 'ui-hide-lyrics', 'lyric-translate']) localStorage.removeItem(`music-nebula.${key}`);
   localStorage.removeItem('music-nebula.constellation-seen.qq-daily');
-  localStorage.setItem('music-nebula.recommendation-enabled', String(settings.recommendation));
 
   const timeOrigin = performance.timeOrigin;
   const startup = { frames: [] };

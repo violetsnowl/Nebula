@@ -6,6 +6,19 @@
 
 ---
 
+## #375 — 2026-12-02 — 推荐流转正移出舞台实验室，星流歌词与强调色改跟本曲
+
+- 目标：用户拍板推荐流（系统推荐歌单 + 星流）转正，不再挂在 `Ctrl+Shift+M` 舞台实验室；修掉用户发现的问题——背景用壁纸 / 自定义图片时，星流歌词沿用了背景取色，可星流用本曲色场盖住了背景，看不见那张壁纸。
+- 改动点：
+  - **推荐流转正**：`src/hooks/recommendation/useRecommendationGate.ts` 改为有桌面桥就在启动时自动 `recommendSetEnabled(true)`（开门不取数，取数仍只在打开歌单面板、进入星流等显式动作时），无桥保持关闭不露入口；删掉旧本地偏好 `music-nebula.recommendation-enabled`（启动时清掉旧值）。`src/components/SpaceLabPanel.tsx` 删掉「推荐流」开关，实验室只剩门厅等；`src/App.tsx` 同步。主进程推荐服务的门仍默认关（`recommendationIpc.ts` 未改，离线回归照旧）。性能脚本 `perf-preload.cjs` / `perf-desktop.cjs` / `perf-scenarios.cjs` 去掉已失效的 `recommendation` 参数。
+  - **星流取色跟本曲**：`src/lib/environment.ts` 的 `applyCoverStats` 另写一组始终按当前封面算的 `--cover-ly-a` / `--cover-ly-b` / `--cover-acc`（算法同 `applyEnvironment`，环境光模式下与 `--ly-a` 等同值）；`src/components/recommendation/recommendation.css` 在 `.flow-stage` 上把 `--ly-a` / `--ly-b` / `--acc` 改指这一组。星流歌词、来源弹层当前项、河流微光都跟正在放的这首；底部播放条在星流舞台外，仍跟背景。主舞台、听音空间、版面、穿行不变（听音空间 / 版面是否也改，待用户拍板）。
+  - **QA 覆盖**（`scripts/qa.cjs`）：B1 无桥开局左 Dock 无星流小球；新开上下文用 `addInitScript` 注入桌面桥桩（含全部 recommend* 方法并记录调用），A1 启动未开实验室即自动开门、A2 左 Dock 第 3 颗为星流小球、A3 实验室无「推荐流」开关且「门厅」仍在、A4 演示歌单进星流且未调 `recommendFlowOpen`、A5 模拟壁纸色时 `.flow-stage` 内 `--ly-a` / `--acc` 取封面色而 `.app` 仍是壁纸色、A5b 星流歌词层 `--lc-a` 取封面色、A6 点「回到星云」退回主舞台。
+  - **文档**：`RECOMMEND_FLOW.md`（§6、§7.1 改为已转正，§7.5 补 #375）、`FOYER.md`、`ARCHITECTURE.md` 推荐供曲一句、`NOTES.md` 新增「`--ly-a` / `--acc` 不一定是封面色」、`CONTEXT_SNAPSHOT.md`（#375 小节与两项待拍板）。
+- 验证：`pnpm build`、`pnpm qa`（含 `check:arch`，新增 B1、A1–A6 全 PASS，控制台 0 错误）全绿。未改后端，未跑 `qa:backend`。
+- 遗留与待拍板：① 听音空间、版面在壁纸背景下的歌词色 / 身后封面光 / 版面印色是否也改跟本曲（涉及冻结规格 §4.3 适用范围，须用户确认）；② 自定义背景是否带进星流 / 版面 / 穿行。门厅仍是实验开关。待用户桌面验收：壁纸背景下进星流，歌词跟本曲封面色。
+
+---
+
 ## #374 — 2026-12-02 — 记录性能专项验收，修正两处滞后文档
 
 - 目标：记下用户对性能专项 `#357–#367` 的验收结论；修掉新窗口接手时发现的两处文档滞后。只改文档，不改代码。

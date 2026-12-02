@@ -199,6 +199,12 @@ export function applyCoverStats(cover: EnvPalette): void {
   const root = document.documentElement.style;
   root.setProperty('--cover-lum', cover.lum.toFixed(3));
   root.setProperty('--cover-sat', cover.sat.toFixed(3));
+  // 本曲自己的歌词主色 / 第二色 / 强调色（算法同 applyEnvironment）。壁纸、自定义图片下 --ly-a / --acc 跟背景媒体走，
+  // 看不见那张背景的场景（星流，#375）改读这一组；环境光模式下两组同源同值。
+  const ly = lyricPaletteFrom(css(cover.e1), css(cover.e2));
+  root.setProperty('--cover-ly-a', ly.a);
+  root.setProperty('--cover-ly-b', ly.b);
+  root.setProperty('--cover-acc', css(cover.acc));
 }
 
 export function applyEnvironment(env: EnvPalette, envMode: boolean): void {

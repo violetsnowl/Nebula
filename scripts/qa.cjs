@@ -445,6 +445,14 @@ async function main() {
   // 左侧 Dock 由边缘感应触发：小球浮出后点「导入」，滑出左侧面板
   await page.mouse.move(4, 420);
   await page.waitForTimeout(600);
+  // B1（#375）无桌面桥开局：左 Dock 有别的小球、但没有星流小球（无桥不露空入口）
+  const noBridgeOrbs = await page.evaluate(() => ({
+    bridge: !!window.nebulaAPI,
+    orbs: document.querySelectorAll('.sd-rail.sd-left .sd-orb').length,
+    stage: document.querySelectorAll('.sd-rail.sd-left .sd-orb-stage').length,
+  }));
+  const noBridgeOrbOk = !noBridgeOrbs.bridge && noBridgeOrbs.orbs > 0 && noBridgeOrbs.stage === 0;
+  log('推荐流转正 B1 无桥开局左 Dock 无星流小球', noBridgeOrbOk ? 'PASS' : `FAIL ${JSON.stringify(noBridgeOrbs)}`);
   await page.locator('.sd-rail.sd-left .sd-orb[aria-label="导入"]').click();
   await page.waitForTimeout(500);
   await page.locator('.manual-import .input').fill('');
@@ -2475,6 +2483,191 @@ async function main() {
     Math.abs(prefsBack.volume - 0.37) < 0.001 && prefsBack.muted === true && prefsBack.mode === 'random';
   log('播放偏好随重开保留（音量 / 静音 / 顺序）', JSON.stringify({ prefsSet, prefsBack }));
 
+  // ---------- 11) 推荐流转正（#375）：新开上下文，页面脚本运行前注入桌面桥桩（开局就有桥）----------
+  // 推荐流（今日推荐 + 星流）不再挂在舞台实验室：有桥启动即自动 recommendSetEnabled(true)，左 Dock 出星流小球；
+  // 星流内歌词 / 强调色读本曲封面（--cover-ly-a / --cover-acc），不跟壁纸取色的根节点 --ly-a / --acc
+  const recoFails = [];
+  const recoCheck = (id, desc, ok, detail) => {
+    log(`推荐流转正 ${id} ${desc}`, ok ? 'PASS' : `FAIL ${JSON.stringify(detail ?? null)}`);
+    if (!ok) recoFails.push(id);
+  };
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx.route(/^https?:\/\/(?:www\.)?soundhelix\.com\//i, (route) => {
+      demoAudioServed++;
+      return route.fulfill({
+        status: 200,
+        contentType: 'audio/wav',
+        headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' },
+        body: demoAudio,
+      });
+    });
+    await ctx.addInitScript(() => {
+      const calls = [];
+      window.__qaRecommendCalls = calls;
+      const rec = (name, make) => async (...args) => {
+        calls.push({ name, args });
+        return make(...args);
+      };
+      const unsupported = () => ({ ok: false, error: 'not-supported' });
+      window.nebulaAPI = {
+        importPlaylist: async () => ({ ok: true, data: null }),
+        importPlaylistId: async () => ({ ok: true, data: null }),
+        resolveSong: async (track, quality) => ({
+          ok: true,
+          data: {
+            url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
+            quality,
+            playable: true,
+            fallback: false,
+            platform: 'netease',
+            sourceId: track.sourceId,
+          },
+        }),
+        songQualities: async () => ({ ok: true, data: [{ level: 'standard', label: '标准' }] }),
+        fallbackSong: async () => ({ ok: false, error: 'no' }),
+        // 逐字歌词（YRC 格式）：每 3.5 秒一句、每字 300ms
+        fetchLyric: async () => {
+          const text = '星光落在远方的海面';
+          const lines = [];
+          let yrc = '';
+          for (let i = 0; i < 120; i++) {
+            const t = 500 + i * 3500;
+            lines.push({ timeMs: t, text });
+            yrc += `[${t},${text.length * 300}]` + [...text].map((c, j) => `(${t + j * 300},300,0)${c}`).join('') + '\n';
+          }
+          return { ok: true, data: { source: 'netease', lines, yrc } };
+        },
+        fetchComments: async () => ({ ok: false, error: 'no' }),
+        loginPlatforms: async () => ({ ok: true, data: [] }),
+        loginAccount: async () => ({ ok: true, data: { loggedIn: false } }),
+        loginPlaylists: async () => ({ ok: true, data: [] }),
+        openLocalDirectory: async () => ({ ok: true, data: { tracks: [] } }),
+        recommendEnabled: rec('recommendEnabled', () => ({ ok: true, data: true })),
+        recommendSetEnabled: rec('recommendSetEnabled', (v) => ({ ok: true, data: v })),
+        recommendConstellation: rec('recommendConstellation', unsupported),
+        recommendFlowOpen: rec('recommendFlowOpen', unsupported),
+        recommendFlowPeek: rec('recommendFlowPeek', unsupported),
+        recommendFlowFill: rec('recommendFlowFill', unsupported),
+        recommendFlowTake: rec('recommendFlowTake', unsupported),
+        recommendFlowPlayed: rec('recommendFlowPlayed', () => ({ ok: true, data: true })),
+        recommendFlowFeedback: rec('recommendFlowFeedback', () => ({ ok: true, data: true })),
+        recommendFlowClose: rec('recommendFlowClose', () => ({ ok: true, data: true })),
+        recommendFlowRecent: rec('recommendFlowRecent', () => ({ ok: true, data: [] })),
+      };
+    });
+    const rp = await ctx.newPage();
+    rp.on('console', (msg) => {
+      if (msg.type() === 'error' && !/Failed to load resource|ERR_|net::|Audio|media/i.test(msg.text())) {
+        errors.push(`console(reco): ${msg.text()}`);
+      }
+    });
+    rp.on('pageerror', (err) => errors.push(`pageerror(reco): ${String(err)}`));
+    await rp.goto(`${APP_URL}?demo=1`, { waitUntil: 'load' });
+    await rp.waitForFunction(() => !!window.__nebula?.player, null, { timeout: 10000 });
+    await rp.waitForTimeout(1200);
+    const callsOf = (name) => rp.evaluate((n) => window.__qaRecommendCalls.filter((c) => c.name === n).length, name);
+    const normColor = (s) => String(s ?? '').replace(/\(\s+/g, '(').replace(/\s*[,/]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    const openLeftDock = async () => {
+      await rp.mouse.move(4, 420);
+      await rp.waitForTimeout(600);
+    };
+
+    // A1 不打开实验室，应用自己打开推荐流的门
+    const a1 = await rp.evaluate(() => ({
+      lab: document.querySelectorAll('.space-lab').length,
+      enabledCalls: window.__qaRecommendCalls.filter((c) => c.name === 'recommendSetEnabled').map((c) => c.args[0]),
+    }));
+    recoCheck('A1', '启动后未开实验室、应用自行调用 recommendSetEnabled(true)', a1.lab === 0 && a1.enabledCalls.includes(true), a1);
+
+    // A2 左 Dock 第 3 颗星流小球
+    await openLeftDock();
+    const orb = rp.locator('.sd-rail.sd-left .sd-orb-stage');
+    const a2 = await rp.evaluate(() => {
+      const orbs = [...document.querySelectorAll('.sd-rail.sd-left .sd-orb')];
+      const idx = orbs.findIndex((o) => o.classList.contains('sd-orb-stage'));
+      return {
+        n: orbs.length,
+        idx,
+        stage: orbs.filter((o) => o.classList.contains('sd-orb-stage')).length,
+        label: orbs[idx]?.getAttribute('aria-label') || '',
+      };
+    });
+    recoCheck('A2', '左 Dock 第 3 颗为星流小球（进入星流）', a2.stage === 1 && a2.idx === 2 && a2.label === '进入星流', a2);
+
+    // A3 实验室面板：没有「推荐流」开关，「门厅」开关仍在
+    await rp.keyboard.press('Control+Shift+KeyM');
+    const labOpened = await rp.waitForSelector('.space-lab', { state: 'visible', timeout: 3000 }).then(() => true).catch(() => false);
+    const a3 = await rp.evaluate(() => {
+      const rows = [...document.querySelectorAll('.space-lab .sl-tg')].map((b) => (b.textContent || '').trim());
+      return { rows, reco: rows.some((t) => t === '推荐流' || /推荐流/.test(t)), foyer: rows.some((t) => /门厅/.test(t)) };
+    });
+    recoCheck('A3', '实验室无「推荐流」开关、「门厅」仍在', labOpened && !a3.reco && a3.foyer, { labOpened, ...a3 });
+    await rp.keyboard.press('Control+Shift+KeyM');
+    await rp.waitForSelector('.space-lab', { state: 'detached', timeout: 3000 }).catch(() => {});
+    await rp.waitForTimeout(300);
+
+    // A4 有已载入歌单：点小球进星流，不走平台推荐流远程会话
+    await openLeftDock();
+    await orb.click();
+    const flowShown = await rp.waitForSelector('.flow-stage', { state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+    await rp.waitForTimeout(800);
+    const a4 = await rp.evaluate(() => ({
+      flow: document.querySelector('.app[data-flow]') !== null,
+      openCalls: window.__qaRecommendCalls.filter((c) => c.name === 'recommendFlowOpen').length,
+    }));
+    recoCheck('A4', '进星流：data-flow + .flow-stage 可见且未调用 recommendFlowOpen', flowShown && a4.flow && a4.openCalls === 0, { flowShown, ...a4 });
+
+    // A5 取色解耦：模拟壁纸模式（根节点 --ly-a / --acc 是壁纸色，--cover-* 是本曲封面色）
+    // 先换成有 sourceId 的曲目，歌词桩才会被拉取、星流歌词层才会渲染
+    await rp.evaluate(() => {
+      const demo = window.__nebula.songsData()[0];
+      const track = { ...demo, source: 'netease', sourceId: '123456', audio: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' };
+      window.__nebula.player.playSong(track, [track]);
+    });
+    const lyricsShown = await rp.waitForSelector('.flow-lyrics-stage', { state: 'attached', timeout: 6000 }).then(() => true).catch(() => false);
+    const a5 = await rp.evaluate(() => {
+      const root = document.documentElement;
+      root.style.setProperty('--ly-a', 'rgb(200 120 40)');
+      root.style.setProperty('--acc', 'rgb(200 120 40)');
+      root.style.setProperty('--cover-ly-a', 'rgb(40 120 200)');
+      root.style.setProperty('--cover-acc', 'rgb(40 120 200)');
+      const read = (el, name) => (el ? getComputedStyle(el).getPropertyValue(name) : null);
+      const stage = document.querySelector('.flow-stage');
+      const app = document.querySelector('.app');
+      const lyr = document.querySelector('.flow-lyrics-stage');
+      return {
+        stageLyA: read(stage, '--ly-a'),
+        stageAcc: read(stage, '--acc'),
+        appLyA: read(app, '--ly-a'),
+        appAcc: read(app, '--acc'),
+        lcA: read(lyr, '--lc-a'),
+      };
+    });
+    const blue = 'rgb(40 120 200)';
+    const orange = 'rgb(200 120 40)';
+    recoCheck(
+      'A5',
+      '星流内 --ly-a / --acc 取封面色，.app 仍是壁纸色',
+      normColor(a5.stageLyA) === blue && normColor(a5.stageAcc) === blue && normColor(a5.appLyA) === orange && normColor(a5.appAcc) === orange,
+      a5,
+    );
+    if (lyricsShown) {
+      recoCheck('A5b', '星流歌词层 --lc-a 取封面色', normColor(a5.lcA) === blue, a5);
+    } else {
+      log('推荐流转正 A5b 星流歌词层 --lc-a', 'SKIP（.flow-lyrics-stage 未渲染）');
+    }
+
+    // A6 再点小球（回到星云）退回主舞台
+    await openLeftDock();
+    const a6Label = await rp.locator('.sd-rail.sd-left .sd-orb-stage').getAttribute('aria-label');
+    await rp.locator('.sd-rail.sd-left .sd-orb-stage').click();
+    await rp.waitForFunction(() => document.querySelector('.app[data-flow]') === null, null, { timeout: 4000 }).catch(() => {});
+    const a6 = await rp.evaluate(() => ({ flow: document.querySelector('.app[data-flow]') !== null }));
+    recoCheck('A6', '点「回到星云」退回主舞台（data-flow 消失）', a6Label === '回到星云' && !a6.flow, { a6Label, ...a6 });
+    await ctx.close();
+  }
+
   log('演示音频由本地 WAV 代替的次数(应≥1)', demoAudioServed);
   log('控制台错误数', errors.length);
   if (errors.length) console.log(errors.join('\n'));
@@ -2482,6 +2675,8 @@ async function main() {
   await browser.close();
 
   const failed =
+    recoFails.length > 0 ||
+    !noBridgeOrbOk ||
     !prefsOk ||
     !romanOk ||
     !lyricVerOk ||
@@ -2559,6 +2754,8 @@ async function main() {
     errors.length > 0;
 
   const diagnostics = {
+    recommendGate: recoFails.length > 0 ? recoFails.join('/') : false,
+    noBridgeOrb: !noBridgeOrbOk,
     listenSpace: !listenOk,
     listenLayout: !lsLayoutOk,
     stageNebula: !spaceOk,

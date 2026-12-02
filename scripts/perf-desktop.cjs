@@ -142,7 +142,7 @@ async function main() {
     const copy = profileCopy(source);
     const config = { profile: copy.profile, owner: copy.owner, origin: server.origin,
       width: policy.width, height: policy.height, angle: policy.angle,
-      renderer: { foyer: false, handoff: false, listenStyle: 'sink', stageMode: 'roam', recommendation: false,
+      renderer: { foyer: false, handoff: false, listenStyle: 'sink', stageMode: 'roam',
         foreground: true, keepDisplayAwake: true, ...overrides } };
     const env = { ...process.env, NEBULA_PERF_LAUNCH: JSON.stringify(config), ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' };
     delete env.ELECTRON_RUN_AS_NODE;

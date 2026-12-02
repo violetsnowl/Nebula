@@ -158,7 +158,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
   }
 
   async function constellation() {
-    await fresh({ recommendation: true }, async ({ page, meta }) => {
+    await fresh({}, async ({ page, meta }) => {
       await stageReady(page);
       await openDock(page);
       const row = page.locator('.sd-panel.sd-left .pl-row').filter({ hasText: '每日推荐' }).first();
@@ -170,13 +170,13 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
   }
 
   async function flow() {
-    await fresh({ recommendation: true }, async ({ page, meta }) => {
+    await fresh({}, async ({ page, meta }) => {
       await stageReady(page);
       await enterFlow(page);
       record('flow-idle-playing', meta, [await steady(page, 'flow-idle-playing')], false);
     });
 
-    await fresh({ recommendation: true }, async ({ page, meta }) => {
+    await fresh({}, async ({ page, meta }) => {
       await stageReady(page);
       await enterFlow(page);
       const currentTitle = () => page.locator('.flow-current h2').textContent();
@@ -339,7 +339,7 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
       } finally { await client.detach(); }
     });
 
-    await fresh({ stageMode: 'travel', handoff: true, recommendation: true }, async ({ app, page }) => {
+    await fresh({ stageMode: 'travel', handoff: true }, async ({ app, page }) => {
       await disableNetworkRecording(page);
       await stageReady(page);
       const client = await page.context().newCDPSession(page);

@@ -96,11 +96,11 @@
 
 ## 6. 一期接口（已实现，供前端接入）
 
-入口名确认：有界「今日星团」、无界「星流」。`window.nebulaAPI` 下的方法使用现有 `{ok:true,data}` / `{ok:false,error}` 约定；对应 `nebula:recommend:*` 通道。启动默认关闭，关闭态除开关读取/变更外均返回 `recommendation-disabled`。未来舞台实验室只在用户显式启用时传 `true`；持久化偏好由前端负责。开关本身不读取推荐或预热，只有 `recommendConstellation` / `recommendFlowOpen` 等显式调用按需取数。关闭会丢弃当前会话及尚未返回的推荐答复；关闭不清播放队列/已存本地记录，不发反馈。
+入口名确认：有界「今日星团」、无界「星流」。`window.nebulaAPI` 下的方法使用现有 `{ok:true,data}` / `{ok:false,error}` 约定；对应 `nebula:recommend:*` 通道。主进程启动默认关闭，关闭态除开关读取/变更外均返回 `recommendation-disabled`。~~未来舞台实验室只在用户显式启用时传 `true`；持久化偏好由前端负责。~~（#375 推荐流转正：前端有桌面桥就在启动时自动传 `true`，实验室开关与本地偏好 `music-nebula.recommendation-enabled` 已删除，旧值启动时清掉；主进程门仍默认关，供离线回归与无桥场景。）开关本身不读取推荐或预热，只有 `recommendConstellation` / `recommendFlowOpen` 等显式调用按需取数。关闭会丢弃当前会话及尚未返回的推荐答复；关闭不清播放队列/已存本地记录，不发反馈。
 
 | 方法 | 参数与结果 | 前端接法 |
 |---|---|---|
-| `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 舞台实验室开关；当前无 UI。 |
+| `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 启动时由 `useRecommendationGate` 自动开启（#375 起，无 UI 开关）。 |
 | `recommendConstellation` | `netease-daily`、`netease-playlists`、`qq-daily`、`qq-radar`、`kugou-daily`、`applemusic-mixes` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(snapshot.platform,id)`。刷新只更新卡，不替换正在播放的队列。 |
 | `recommendFlowOpen` | `netease-fm` / `qq-radio` / `bodian-recommend` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录复用活动会话，换来源结束旧会话；单来源，不混流。波点入口只叫「波点推荐」。 |
 | `recommendFlowPeek` / `recommendFlowFill` | `id` → `FlowState` 或 `null` | `Peek` 读状态不发请求；`Fill` 在 ≤3 首且退避到期时尝试补一批。非强刷；按 `retryAt` 等待，不做逐帧轮询。 |
@@ -123,7 +123,7 @@
 
 ### 7.1 入口与原则
 
-- 开关位于 `Ctrl+Shift+M` → 舞台实验室 →「推荐流」，默认关。仅显式开启并得到桌面桥确认才挂载；关闭不取快照、不建会话、不读历史，从开启转关闭时清理会话，不停止已开始的音频。无桌面桥不显示虚假入口。
+- ~~开关位于 `Ctrl+Shift+M` → 舞台实验室 →「推荐流」，默认关。~~ 2026-12-02 用户拍板转正（#375）：不再有开关，有桌面桥就默认开启，得到桌面桥确认才挂载入口；开门本身不取快照、不建会话、不读历史，只有打开歌单面板、进入星流等显式动作才按需取数。无桌面桥不显示虚假入口。「门厅」仍是舞台实验室里的独立实验。
 - ~~原歌单 Dock 列表顶部加可展开的「今日星团」来源区，展开后按需点取来源；普通用户从标题旁的次级「星流」文字入口进入。歌单 ≤2 张时显示「进入星流」为首按钮，「今日星团」为副按钮~~（#368 改为：推荐歌单并入歌单面板底部「系统推荐歌单」，星流入口是左侧 Dock 第 3 颗切换球；空态只留「进入星流」）；保留原导入和已有歌单，不自动开播。
 - 网易云、QQ、酷狗各一张日推，封面各自取色；日期按返回的 `date` 显示 `M·D`。陈旧用「上次 · M·D」，不弹错。雷达、网易云个性歌单、Apple Music 私人 Mix 另列为「推荐歌单」，不标日期或「每日更新」，点摘要才取详情。用普通歌单打开、播放，主舞台/穿行/歌词照常；酷狗入口提前标明可能换源，再按曲标「需换源」，走现有解析和同录音换源，不预查音源、不保证必播。
 
@@ -188,3 +188,6 @@
 - #372（2026-12-02 桌面验收精修，已敲定）：
   - 补齐当前句 `.u / .u .ch` 与整句 `.fls-whole .u` 的 `will-change: transform` 独立合成层与高刷屏单调时钟保护（消除逐字波浪像素级抖动），移除与 `background-clip: text` 扫光冲突的 `text-shadow`，切回与听音空间一致的默认波宽并补充 `document.fonts.ready` 重测；
   - 星流歌词字号定稿放大至 `clamp(22px, 2.35vw, 34px)`（行高 `1.32`，容器高 `clamp(300px, 54vh, 500px)`），保持与中央封面充足留白。
+- #375（2026-12-02 用户拍板转正）：
+  - **推荐流转正**：移出舞台实验室，有桌面桥就默认开启（见 §6、§7.1）。
+  - **星流取色跟本曲**：用户用壁纸 / 自定义图片当背景时，根节点 `--ly-a` / `--ly-b` / `--acc` 是背景媒体取色，而星流用本曲色场盖住了背景，歌词却沿用了壁纸色（用户发现）。现在 `applyCoverStats` 另写一组按当前封面算的 `--cover-ly-a` / `--cover-ly-b` / `--cover-acc`（算法同环境光，环境光模式下两组同值），`.flow-stage` 内改读这一组：星流歌词、来源弹层当前项、河流微光都跟正在放的这首。底部播放条在 `.flow-stage` 外，仍跟背景。

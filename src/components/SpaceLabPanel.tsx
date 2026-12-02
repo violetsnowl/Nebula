@@ -13,10 +13,7 @@ const MODES: { v: StageLayout; label: string; hint: string }[] = [
   { v: 'random', label: '随机', hint: '不按歌手也不按颜色，每次打开重新撒一遍' },
 ];
 
-export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount, recommendation }: {
-  songCount: number;
-  recommendation?: import('../hooks/recommendation/useRecommendationGate').RecommendationGate;
-}) {
+export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCount: number }) {
   const lab = useSpaceLab();
   const tones = useToneProgress();
 
@@ -109,14 +106,6 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount, recommenda
             回到正在播放
           </button>
         </div>
-        {recommendation?.supported && (
-          <button type="button" className="sl-row sl-tg" aria-pressed={recommendation.enabled}
-            disabled={recommendation.pending} onClick={recommendation.toggle}>
-            <span>推荐流</span>
-            <i aria-hidden="true" />
-          </button>
-        )}
-        {recommendation?.failed && <p className="sl-hint" role="status">推荐流开关未能更新。</p>}
         <button type="button" className="sl-row sl-tg" aria-pressed={lab.foyer} onClick={() => setSpaceLab({ foyer: !lab.foyer })}>
           <span>门厅</span>
           <i aria-hidden="true" />

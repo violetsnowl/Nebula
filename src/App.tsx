@@ -834,7 +834,7 @@ export default function App() {
 
       {/* 开发者工具：歌词来源面板（默认隐藏，Ctrl+Shift+L 开关） */}
       <LyricSourceProbe info={lyricDebugInfo} />
-      <SpaceLabPanel songCount={songs.length} recommendation={recommendation} />
+      <SpaceLabPanel songCount={songs.length} />
 
       <PlayerSurface variant="compact">
         <BottomPlayer
