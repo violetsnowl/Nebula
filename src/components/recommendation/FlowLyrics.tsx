@@ -122,7 +122,9 @@ export function FlowLyrics({
     });
     domsRef.current = built;
 
+    let alive = true;
     const measure = () => {
+      if (!alive) return;
       const tops: number[] = [];
       const heights: number[] = [];
       for (const item of built) {
@@ -130,13 +132,15 @@ export function FlowLyrics({
         heights.push(item.row.offsetHeight);
         if (item.rts) measureUnits(item.rts);
       }
-      metricsRef.current = { tops, heights, viewH: viewport.clientHeight || 340 };
+      metricsRef.current = { tops, heights, viewH: viewport.clientHeight || 380 };
     };
     measure();
+    void document.fonts?.ready?.then(measure);
 
     const ro = new ResizeObserver(measure);
     ro.observe(viewport);
     return () => {
+      alive = false;
       ro.disconnect();
       domsRef.current = [];
     };
@@ -221,7 +225,7 @@ export function FlowLyrics({
       const cur = activeIdx >= 0 ? doms[activeIdx] : undefined;
       if (cur) {
         if (cur.rts) {
-          const wave = reduced ? null : waveOf(cur.rts, cur.line.dens, t, { widthK: 0.85 });
+          const wave = reduced ? null : waveOf(cur.rts, cur.line.dens, t);
           for (const rt of cur.rts) unitFrame(rt, t, listen.scheme, !reduced, wave, cur.line.dens);
         } else if (cur.whole && !reduced) {
           const lift = wholeLift(cur.line.s, cur.line.e, cur.line.dens, t);
@@ -239,16 +243,14 @@ export function FlowLyrics({
       lastNow = now;
       const rawPos = audioPlayer.position();
       const playing = audioPlayer.state.playing;
-      let jumped = false;
-      if (rawPos !== lastPos) {
-        if (lastPos >= 0 && Math.abs(rawPos - smooth) > 0.65) jumped = true;
-        lastPos = rawPos;
-        extrap = 0;
-        smooth = rawPos;
-      } else if (playing) {
-        extrap = Math.min(0.25, extrap + dt);
-        smooth = rawPos + extrap;
-      }
+      const jumped = lastPos >= 0 && Math.abs(rawPos - smooth) > 0.65;
+      if (playing && rawPos === lastPos) extrap = Math.min(0.25, extrap + dt);
+      else extrap = 0;
+      lastPos = rawPos;
+      let cand = playing ? rawPos + extrap : rawPos;
+      // 读数刚更新时可能比外推值略小：保持单调，防止高刷屏下波浪往回微抖（同 LyricColumn.tsx）
+      if (playing && cand < smooth && smooth - cand < 0.15) cand = smooth;
+      smooth = cand;
       applyFrame(smooth, dt, jumped);
     };
     raf = requestAnimationFrame(loop);

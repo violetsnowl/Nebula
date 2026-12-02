@@ -6,6 +6,24 @@
 
 ---
 
+## #372 — 2026-12-02 — 修复星流 3D 歌词逐字波浪像素抖动并适度放大字号
+
+- 目标：响应用户桌面验收反馈，彻底消除星流左上侧 3D 透视歌词场中逐字波浪的像素级跳动（与 `#243` 版面及听音空间曾踩过的同款坑），并将字号适度放大一档以便验收观感。默认关闭实验开关时主界面零变化。
+- 改动点：
+  - **补齐当前句逐字独立合成层与时钟单调保护**（`src/components/recommendation/recommendation.css`、`src/components/recommendation/FlowLyrics.tsx`）：
+    - 为 `.fls-line[data-rel='cur'] .u`、`.u .ch` 与 `.fls-whole .u` 补加 `will-change: transform`，使每个字/字母的波浪浮起走 GPU 亚像素合成而非被对齐到整像素网格；
+    - 同步 `LyricColumn.tsx` 的高刷屏单调时钟保护（音频读数回落 `< 0.15s` 时不倒退，避免波浪回抖）；
+    - 移除 `.fls-line` 上与 `background-clip: text` 扫光冲突的 `text-shadow`（见 `NOTES.md`），切回与听音空间一致的默认波宽 `waveOf(cur.rts, cur.line.dens, t)`，并补充 `document.fonts.ready` 重测确保衬线字体加载后字宽准确；
+    - 缩短 `.fls-line` `filter` 过渡至 `0.28s` 加快当前句脱离模糊进入亚像素合成态。
+  - **适度放大星流歌词字号与容器高度**（`src/components/recommendation/recommendation.css`）：`.fls-line` 字号由 `clamp(19px, 1.85vw, 27px)` 调整为 `clamp(22px, 2.35vw, 34px)`（1440px 下约 `33.8px`）、行高 `1.32`，`.flow-lyrics-stage` 高度增至 `clamp(300px, 54vh, 500px)`、宽度放宽至 `min(32vw, calc(50vw - var(--flow-size) / 2 - var(--fls-left) - clamp(26px, 3vw, 52px)))`，仍严格保证与中央封面无重叠。
+  - **踩坑沉淀与文档同步**：将「新增逐字歌词视图必挂当前句 `.u / .u .ch` `will-change: transform` 与单调时钟保护」记入 `docs/project/NOTES.md`，更新 `docs/meta/CONTEXT_SNAPSHOT.md` 与 `docs/project/CHANGE_LOG.md`。
+- 验证：
+  - `pnpm build`、`pnpm check:arch`、`pnpm qa`（控制台 0 错误）、`pnpm build:desktop` 全绿；
+  - 无头 Chrome 专项核验（`verify_starflow_v2.cjs`）：1440×900 下当前句字号 `33.84px`、`.u` 计算样式 `willChange === 'transform'`、与中央封面留白 `43px`（1024×768 下 `31px`），0 报错。
+- 遗留与待验收：等待用户在桌面版验收放大后的字号与波浪顺滑度。
+
+---
+
 ## #371 — 2026-12-02 — 修复 QRC / KRC / YRC / LRCX 逐字歌词独立空白词块丢失导致的英文粘词
 
 - 目标：解决用户实测波点播放 Troye Sivan — *Embarrassingly* 时逐字歌词英文单词丢失空格粘连（如 `Thankfullyit'sonlyinthenight` / `SoatleastIcanbealone`）的缺陷，并一次性收敛跨格式（QQ QRC、酷狗 KRC、网易云 YRC、酷我/波点 LRCX）同类空白词块与词首前置空格边界。

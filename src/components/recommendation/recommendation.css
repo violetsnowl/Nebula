@@ -40,10 +40,10 @@
 .flow-lyrics-stage {
   --fls-left: clamp(28px, 4vw, 68px);
   position: absolute;
-  top: clamp(92px, 14vh, 148px);
+  top: clamp(82px, 12vh, 132px);
   left: var(--fls-left);
-  width: min(30vw, calc(50vw - var(--flow-size) / 2 - var(--fls-left) - clamp(28px, 3.2vw, 56px)));
-  height: clamp(260px, 48vh, 430px);
+  width: min(32vw, calc(50vw - var(--flow-size) / 2 - var(--fls-left) - clamp(26px, 3vw, 52px)));
+  height: clamp(300px, 54vh, 500px);
   z-index: 2;
   pointer-events: none;
   perspective: 1100px;
@@ -56,32 +56,37 @@
   overflow: hidden;
   transform: rotateY(17deg);
   transform-origin: 0% 50%;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / .46) 14%, #000 28%, #000 72%, rgb(0 0 0 / .42) 88%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / .46) 14%, #000 28%, #000 72%, rgb(0 0 0 / .42) 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / .46) 13%, #000 26%, #000 74%, rgb(0 0 0 / .42) 88%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / .46) 13%, #000 26%, #000 74%, rgb(0 0 0 / .42) 88%, transparent 100%);
 }
 .flow-lyrics-track {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 2.2vh, 24px);
-  padding: 6px 10px 6px 2px;
+  gap: clamp(18px, 2.5vh, 28px);
+  padding: 8px 10px 8px 2px;
   will-change: transform;
 }
 .fls-line {
   font-family: var(--fls-font);
-  font-size: clamp(19px, 1.85vw, 27px);
+  font-size: clamp(22px, 2.35vw, 34px);
   font-weight: var(--fls-w, 600);
-  line-height: 1.38;
+  line-height: 1.32;
   letter-spacing: var(--fls-ls, 0.01em);
   text-align: left;
   text-wrap: balance;
   word-break: break-word;
   transform-origin: 0% 50%;
-  text-shadow: 0 2px 14px rgb(0 0 0 / .36);
   transition:
-    opacity 0.42s var(--ease-std),
-    filter 0.42s var(--ease-std),
-    transform 0.48s var(--ease-std);
+    opacity 0.38s var(--ease-std),
+    filter 0.28s var(--ease-std),
+    transform 0.44s var(--ease-std);
+}
+/* 当前句的字各自上合成层：波浪浮起按 GPU 亚像素走，避免被对齐到整像素导致抖动（同 lyric-column.css / lyric-page.css / styles.css） */
+.fls-line[data-rel='cur'] .u,
+.fls-line[data-rel='cur'] .u .ch,
+.fls-line[data-rel='cur'] .fls-whole .u {
+  will-change: transform;
 }
 .fls-line[data-rel='cur'] {
   opacity: 1;
