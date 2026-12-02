@@ -1,29 +1,52 @@
 import { useEffect, useRef, useState } from 'react';
 import { useVisualAtmosphere } from '../../hooks/background/VisualAtmosphereContext';
-import { flowLabels, flowSourcePlatform, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
+import {
+  flowLabels,
+  flowSourcePlatform,
+  type RecommendationFlowView,
+  type StarflowChannel,
+} from '../../hooks/recommendation/useRecommendationFlow';
 import type { AccountState } from '../../lib/accounts';
+import type { LyricLineUI } from '../../lib/lyrics';
+import type { PlaylistMeta } from '../../lib/playlistTypes';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { platformMeta } from '../platforms';
 import { FlowAtmosphere } from './FlowAtmosphere';
+import { FlowLyrics } from './FlowLyrics';
 import { FlowRiver } from './FlowRiver';
 import './recommendation.css';
 
 type Props = {
   view: RecommendationFlowView;
   accounts: Record<string, AccountState>;
+  currentPlaylist: PlaylistMeta | null;
+  hasPlaylist: boolean;
+  lyricLines: LyricLineUI[];
+  songKey: string;
+  hideLyrics: boolean;
   playing: boolean;
   hidden: boolean;
   blocked: boolean;
   failed: boolean;
   sharedAtmosphere?: boolean;
   move: (step: -1 | 1) => void;
-  open: (source: FlowSource, restart?: boolean) => void;
+  selectChannel: (channel: StarflowChannel, restart?: boolean) => void;
   close: () => void;
 };
 
 const sources = Object.keys(flowLabels) as FlowSource[];
 
+function modeHint(mode?: 'sequential' | 'random' | 'repeat-one'): string {
+  if (mode === 'random') return '随机';
+  if (mode === 'repeat-one') return '单曲';
+  return '顺序';
+}
+
 function statusLine(view: RecommendationFlowView, failed: boolean): string {
+  if (view.channel === 'playlist') {
+    if (!view.current) return '当前歌单还没有歌曲。';
+    return failed ? '这首歌暂不可播放，可手动切换。' : '';
+  }
   const { state, alert } = view;
   if (alert === 'opening' || state?.status === 'loading') return '正在接上星流…';
   if (alert === 'login') return '请先在右侧账号面板登录此来源。';
@@ -42,13 +65,18 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
 export function RecommendationStage({
   view,
   accounts,
+  currentPlaylist,
+  hasPlaylist,
+  lyricLines,
+  songKey,
+  hideLyrics,
   playing,
   hidden,
   blocked,
   failed,
   sharedAtmosphere,
   move,
-  open,
+  selectChannel,
   close,
 }: Props) {
   const stage = useRef<HTMLElement>(null);
@@ -56,12 +84,13 @@ export function RecommendationStage({
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const { isCoverBackground } = useVisualAtmosphere();
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
-  const current = view.entries[view.cursor]?.track;
+  const current = view.current;
+  const isPlaylist = view.channel === 'playlist';
   const status = statusLine(view, failed);
-  const loading = view.alert === 'opening' || view.state?.status === 'loading';
-  const needsLogin = view.alert === 'login';
-  const hasNext = view.entries.length > view.cursor + 1 || !!view.state?.queue.length;
-  const restart = !hasNext && !loading && !needsLogin && (view.source === 'bodian-recommend' || !view.state);
+  const loading = !isPlaylist && (view.alert === 'opening' || view.state?.status === 'loading');
+  const needsLogin = !isPlaylist && view.alert === 'login';
+  const hasNext = view.canNext;
+  const restart = !isPlaylist && !hasNext && !loading && !needsLogin && (view.source === 'bodian-recommend' || !view.state);
 
   useEffect(() => {
     const change = () => setVisible(document.visibilityState === 'visible');
@@ -69,12 +98,10 @@ export function RecommendationStage({
     return () => document.removeEventListener('visibilitychange', change);
   }, []);
 
-  // 隐藏或被浮层阻断时自动收起星流来源弹层
   useEffect(() => {
     if (hidden || blocked) setSourceMenuOpen(false);
   }, [hidden, blocked]);
 
-  // 点击弹层外部 / 按 Escape 收起星流来源弹层（优先拦截 Escape，避免误退星流）
   useEffect(() => {
     if (!sourceMenuOpen) return;
     const onDown = (event: PointerEvent) => {
@@ -129,7 +156,6 @@ export function RecommendationStage({
     return () => { node.removeEventListener('wheel', wheel); window.removeEventListener('keydown', keyboard, true); };
   }, [hidden, blocked, move, close]);
 
-  // 来源列表排序：已登录来源优先，保持原有固定次序
   const orderedSources = [...sources].sort((a, b) => {
     const aLogged = !!accounts[flowSourcePlatform[a]]?.loggedIn;
     const bLogged = !!accounts[flowSourcePlatform[b]]?.loggedIn;
@@ -137,13 +163,30 @@ export function RecommendationStage({
     return sources.indexOf(a) - sources.indexOf(b);
   });
 
-  const activePlatformMeta = platformMeta(flowSourcePlatform[view.source]);
+  const playlistPlatformMeta = currentPlaylist?.platform ? platformMeta(currentPlaylist.platform) : null;
+  const activeLogo = isPlaylist
+    ? playlistPlatformMeta?.logo || ''
+    : view.source
+      ? platformMeta(flowSourcePlatform[view.source]).logo || ''
+      : '';
+  const activeLabel = isPlaylist
+    ? currentPlaylist?.name || '当前歌单'
+    : view.source
+      ? flowLabels[view.source]
+      : '星流';
+
+  const canStepNext = isPlaylist ? hasNext : (!!view.state && !loading && !restart);
 
   return (
     <section className="flow-stage" ref={stage} hidden={hidden} aria-label="星流" tabIndex={-1}
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
       {!hidden && visible && !sharedAtmosphere && <FlowAtmosphere cover={current?.cover ?? ''} revealWallpaper={!isCoverBackground} paused={!playing} />}
-      {!hidden && visible && current && <FlowRiver key={view.state?.id ?? view.source} view={view} active={playing} />}
+      {!hidden && visible && current && (
+        <FlowRiver key={view.riverKey} items={view.riverItems} target={view.riverTarget} active={playing} />
+      )}
+      {!hideLyrics && (
+        <FlowLyrics lines={lyricLines} songKey={songKey} active={!hidden && visible} />
+      )}
       <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>
       <div className="flow-current" aria-live="polite">
         <h2>{current?.title ?? '星流'}</h2>
@@ -152,7 +195,7 @@ export function RecommendationStage({
       <footer className="flow-footer">
         <p className="flow-status" role="status">{status}</p>
         <div className="flow-controls">
-          <button type="button" aria-label="星流上一首" onClick={() => move(-1)} disabled={view.cursor <= 0}>↑</button>
+          <button type="button" aria-label="星流上一首" onClick={() => move(-1)} disabled={!view.canPrev}>↑</button>
           <div className="flow-source-wrap" ref={sourceMenuRef}>
             <button
               type="button"
@@ -160,23 +203,57 @@ export function RecommendationStage({
               aria-haspopup="listbox"
               aria-expanded={sourceMenuOpen}
               aria-label="星流来源"
+              title={activeLabel}
               onClick={() => setSourceMenuOpen(openNow => !openNow)}
             >
               <span className="flow-source-prefix">星流</span>
               <span className="flow-source-sep" aria-hidden="true">·</span>
-              {activePlatformMeta.logo ? <img src={activePlatformMeta.logo} alt="" className="flow-source-logo" /> : null}
-              <span className="flow-source-label">{flowLabels[view.source]}</span>
+              {activeLogo ? <img src={activeLogo} alt="" className="flow-source-logo" /> : null}
+              <span className="flow-source-label">{activeLabel}</span>
               <svg className="flow-source-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
                 <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
             {sourceMenuOpen && (
               <div className="flow-source-pop glass-g3" role="listbox" aria-label="切换星流来源">
+                {hasPlaylist && (
+                  <>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isPlaylist}
+                      className={`flow-source-item${isPlaylist ? ' is-current' : ''}`}
+                      title={currentPlaylist?.name || '当前歌单'}
+                      onClick={() => {
+                        setSourceMenuOpen(false);
+                        if (!isPlaylist) selectChannel('playlist');
+                      }}
+                    >
+                      <span className="flow-source-item-main">
+                        {playlistPlatformMeta?.logo ? (
+                          <img src={playlistPlatformMeta.logo} alt="" className="flow-source-logo" />
+                        ) : (
+                          <svg className="flow-source-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M4 6.5h16M4 11.5h16M4 16.5h7" />
+                            <circle cx="17.5" cy="19.5" r="2" fill="currentColor" stroke="none" />
+                            <path d="M19.5 19.5V14" />
+                          </svg>
+                        )}
+                        <span className="flow-source-item-name">{currentPlaylist?.name || '当前歌单'}</span>
+                      </span>
+                      <span className="flow-source-item-meta">
+                        {isPlaylist ? `当前 · ${modeHint(view.playlistMode)}` : '当前歌单'}
+                      </span>
+                    </button>
+                    <span className="flow-source-divider" aria-hidden="true" />
+                    <span className="flow-source-sec">平台推荐流</span>
+                  </>
+                )}
                 {orderedSources.map(source => {
                   const platform = flowSourcePlatform[source];
                   const logged = !!accounts[platform]?.loggedIn;
                   const meta = platformMeta(platform);
-                  const active = source === view.source;
+                  const active = view.channel === source;
                   return (
                     <button
                       key={source}
@@ -186,12 +263,12 @@ export function RecommendationStage({
                       className={`flow-source-item${active ? ' is-current' : ''}${!logged ? ' is-unlogged' : ''}`}
                       onClick={() => {
                         setSourceMenuOpen(false);
-                        if (source !== view.source) open(source);
+                        if (!active) selectChannel(source);
                       }}
                     >
                       <span className="flow-source-item-main">
                         {meta.logo ? <img src={meta.logo} alt="" className="flow-source-logo" /> : null}
-                        <span>{flowLabels[source]}</span>
+                        <span className="flow-source-item-name">{flowLabels[source]}</span>
                       </span>
                       <span className="flow-source-item-meta">
                         {active ? '当前' : !logged ? '未登录' : ''}
@@ -202,11 +279,11 @@ export function RecommendationStage({
               </div>
             )}
           </div>
-          <button type="button" aria-label="星流下一首" onClick={() => move(1)} disabled={!view.state || loading || restart}>↓</button>
+          <button type="button" aria-label="星流下一首" onClick={() => move(1)} disabled={!canStepNext}>↓</button>
         </div>
-        {status && !hasNext && !loading && !needsLogin && (
-          restart ? (
-            <button className="flow-retry" type="button" onClick={() => open(view.source, true)}>重新打开星流</button>
+        {!isPlaylist && status && !hasNext && !loading && !needsLogin && (
+          restart && view.source ? (
+            <button className="flow-retry" type="button" onClick={() => selectChannel(view.source!, true)}>重新打开星流</button>
           ) : (
             <button className="flow-retry" type="button" onClick={() => move(1)}>重试</button>
           )

@@ -204,6 +204,23 @@ test('音质换源刷新本曲时间而不继承上一地址的取链时间',asy
   assert.equal(p.state.song.resolvedAt,clock);assert.equal(p.state.song.expiresAt,clock+900000);
  }finally{Date.now=now;}
 });
+test('星流歌单视图、合并步进与跨流无缝恢复（#370）',async p=>{
+ const songs=[0,1,2,3,4].map(i=>({...track(i,`file:///${i}.wav`),source:'local'}));
+ p.playSong(songs[0],songs);
+ const v0=p.getFlowQueueView();
+ assert.equal(v0.hasPlaylist,true);assert.equal(v0.cursor,0);assert.equal(v0.current.id,0);assert.equal(v0.items.length,5);
+ p.stepFlowPlaylist(3);
+ assert.equal(p.state.song.id,3);assert.equal(p.getFlowQueueView().cursor,3);
+ p.stepFlowPlaylist(-2);
+ assert.equal(p.state.song.id,1);assert.equal(p.getFlowQueueView().cursor,1);
+ p.playFlowTrack({...track(99,'file:///fm.wav'),source:'local'});
+ assert.equal(p.state.song.id,99);
+ assert.equal(p.resumePlaylistFromFlow(true),true);
+ assert.equal(p.state.song.id,1);
+ p.el.currentTime=42;
+ assert.equal(p.resumePlaylistFromFlow(true),true);
+ assert.equal(p.el.currentTime,42);
+});
 let failed=0;
 for (const c of cases) { const p=make(); try { await c.run(p); console.log(`通过 ${c.name}`); } catch(e) { failed++; console.log(`失败 ${c.name}: ${e.message}`); } finally { p.stop(); } }
 audioPlayer.stop();

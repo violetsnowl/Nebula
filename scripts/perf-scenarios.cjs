@@ -31,6 +31,12 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
   const enterFlow = async (page) => {
     await page.mouse.move(1, Math.round(policy.height / 2));
     await page.getByRole('navigation', { name: '左侧工具' }).getByRole('button', { name: '进入星流', exact: true }).click();
+    await page.locator('.flow-stage').waitFor({ state: 'visible' });
+    const label = await page.locator('.flow-source-label').textContent();
+    if (label !== 'QQ 猜你喜欢') {
+      await page.locator('.flow-source-btn').click();
+      await page.locator('.flow-source-pop .flow-source-item', { hasText: 'QQ 猜你喜欢' }).click();
+    }
     await page.locator('.flow-orbit[data-ready] img').first().waitFor({ state: 'visible' });
     await playing(page);
     await park(page);

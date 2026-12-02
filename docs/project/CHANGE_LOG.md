@@ -6,6 +6,27 @@
 
 ---
 
+## #370 — 2026-12-02 — 星流开放给用户歌单，重做星流左上侧 3D 斜向透视歌词场
+
+- 目标：将星流由远及近的封面河流视图开放给用户自己的已载入歌单（使未登录网易云 / QQ / 波点三家推荐流平台的用户也能进入星流，同时与「听音空间」和播放模式保持克制清晰的分工）；停用星流中与中央封面打架的主舞台漫游歌词与底部字幕，改在左上侧呈现克制的 3D 斜向透视衬线歌词场。默认关闭实验开关时主界面零变化。
+- 改动点：
+  - **播放器星流队列视图与跨流保活**（`src/lib/audio/AudioPlayer.ts`、`scripts/player-regression.mjs`）：新增 `orderVersion` 变更戳与 O(1) 队列滑窗只读接口 `getFlowQueueView()`（兼容 `adoptQueue` 异曲与 `transientBackup`）、滚轮合并多格步进 `stepFlowPlaylist(delta)` 及跨流无缝恢复 `resumePlaylistFromFlow()`；补充播放器离线回归单测。
+  - **星流状态机统一当前歌单与平台推荐流**（`src/hooks/recommendation/useRecommendationFlow.ts`、`src/components/recommendation/FlowRiver.tsx`、`src/components/recommendation/RecommendationStage.tsx`、`src/App.tsx`、`scripts/perf-scenarios.cjs`）：
+    - `StarflowChannel` 扩展为 `'playlist' | FlowSource`，解耦 `FlowRiver` 使其同构驱动用户歌单队列与平台推荐流；
+    - 入口智能分发：若正在播保活的平台推荐流则无缝回到该流，否则只要当前有已载入歌单即默认进入「当前歌单」星流（主舞台切入零中断），门厅与左 Dock 第 3 球对所有有歌单用户放开；
+    - G3 来源玻璃弹层顶部新增「当前歌单」项（显示真实歌单名与「当前 · 顺序/随机/单曲」），细线下方保留「平台推荐流」三项；实时联动 `AudioPlayer` 的顺序/随机/单曲模式与队列变动，在歌单与平台推荐流之间互切时不销毁挂起的平台会话；同步更新 `perf-scenarios.cjs` 保持 `flow` 性能场景兼容。
+  - **星流专属左上侧 3D 透视歌词场**（新增 `src/components/recommendation/FlowLyrics.tsx`，更新 `src/components/recommendation/recommendation.css`、`src/App.tsx`）：
+    - 星流激活时卸载/隐藏主舞台 `LyricsLayer`、`LyricPage`、`TravelStage` 与 `.lyric-caption`，消除歌词横穿中央封面打架的问题；
+    - 左上至中段以 `perspective: 1100px` + `rotateY(17deg)`（左缘 `transform-origin: 0% 50%` 锚定清晰、向右微倾收束朝向封面）呈现约 5 句原文，复用听音空间的 `TYPO` 衬线字体、封面取色 `--ly-a` 与 `lib/listen/words.ts` 逐字扫光/波浪/长音引擎（未修改冻结的 `words.ts` / `engine.ts`）；
+    - 克制只展示原文（不放翻译/罗马音/假名注音，无外发光与装饰星轨），`pointer-events: none` 不拦截滚轮切歌，窄屏（≤820px）自动隐藏，遵守减弱动效。
+  - **文档同步**：更新 `docs/project/RECOMMEND_FLOW.md`、`docs/project/FOYER.md` 与 `docs/project/CHANGE_LOG.md`。
+- 验证：
+  - `pnpm build`、`pnpm check:arch`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`（全量 31 项离线回归含新增播放器星流队列单测）、`pnpm build:desktop` 全绿；
+  - 无头 Chrome 专项交互验收：主舞台活跃歌单切入星流不断播且 0 次远程 FM 请求、`FlowLyrics` 3D 透视矩阵 / 逐字 `.is-grad` / 无翻译罗马音 / 1440×900（46px 间距）与 1024×768（33px 间距）零重叠、歌词区滚轮正常切歌、随机模式实时同步弹层与河流、当前歌单 ↔ 网易云 FM 互切不销毁/不重拉挂起会话、仅登录 Spotify 的纯非推荐流用户门厅直进星流全部通过，控制台 0 错误。
+- 遗留与待验收：等待用户在桌面版验收星流用户歌单接入与左上侧 3D 透视歌词场的角度、字号与排版观感。
+
+---
+
 ## #369 — 2026-12-02 — 移除「今夜星座」与本地歌单，修复星流切源加载中误出「接续星流」
 
 - 目标：按用户验收决定移除偏离产品定位且视觉冗余的「今夜星座」小部件及其衍生的「本地歌单」入口；修复星流切换来源加载中误渲染重试按钮的缺陷并精简重试文案。默认关闭实验开关时主界面零变化。

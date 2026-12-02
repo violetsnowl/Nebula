@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
-import type { DesktopTrack } from '../../lib/playlist/ipcClient';
+import type { FlowRiverItem, FlowRiverTrack } from '../../hooks/recommendation/useRecommendationFlow';
 
 const nodeLimit = 15;
 const nearLimit = 4;
@@ -45,7 +44,7 @@ function paint(nodes: Iterable<HTMLDivElement>, position: number) {
 }
 
 function RiverTrack({ track, order, slot, art, setNode }: {
-  track: DesktopTrack; order: number; slot: number; art: boolean; setNode: (node: HTMLDivElement | null) => void;
+  track: FlowRiverTrack; order: number; slot: number; art: boolean; setNode: (node: HTMLDivElement | null) => void;
 }) {
   const [loadedCover, setLoadedCover] = useState('');
   const cover = art ? track.cover : '';
@@ -66,20 +65,28 @@ function RiverTrack({ track, order, slot, art, setNode }: {
   </div>;
 }
 
-export function FlowRiver({ view, active }: { view: RecommendationFlowView; active: boolean }) {
-  const origin = -(view.entries[0]?.playbackId ?? 0);
-  const target = origin + view.cursor;
+export function FlowRiver({ items: rawItems, target, active }: {
+  items: FlowRiverItem[];
+  target: number;
+  active: boolean;
+}) {
   const camera = useRef({ position: target, velocity: 0 });
   const [rest, setRest] = useState(target);
   const root = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<number, HTMLDivElement>());
   const moving = active && rest !== target;
-  const start = Math.max(0, view.cursor - 1);
-  const base = [...view.entries.slice(start, start + nodeLimit).map(entry => entry.track), ...view.state?.queue ?? []];
-  const departure = Math.round(camera.current.position) - origin;
-  const carry = moving && (departure < start || departure >= start + nodeLimit) ? view.entries[departure] : undefined;
-  const items = base.slice(0, nodeLimit - Number(!!carry)).map((track, index) => ({ track, index: start + index }));
-  if (carry) items.unshift({ track: carry.track, index: departure });
+
+  // 若目标跳变跨度超过一屏窗口，直接吸附相机避免长距离穿屏
+  if (Math.abs(camera.current.position - target) > nodeLimit) {
+    camera.current.position = target;
+    camera.current.velocity = 0;
+  }
+
+  const departure = Math.round(camera.current.position);
+  const visibleItems = rawItems.filter((item) => {
+    const slot = item.order - target;
+    return (slot >= -1 && slot < nodeLimit - 1) || (moving && item.order === departure);
+  }).slice(0, nodeLimit);
 
   useLayoutEffect(() => { paint(nodes.current.values(), camera.current.position); });
   useLayoutEffect(() => {
@@ -118,11 +125,10 @@ export function FlowRiver({ view, active }: { view: RecommendationFlowView; acti
   }, [active, target]);
 
   return <div className="flow-depth" ref={root}>
-    {items.map(({ track, index }) => {
-      const order = origin + index;
+    {visibleItems.map(({ key, track, order }) => {
       const slot = order - target;
-      const art = slot === 0 || (active && (slot > 0 && slot <= nearLimit || moving && (slot === -1 || index === departure)));
-      return <RiverTrack key={track.id} track={track} order={order} slot={slot} art={art} setNode={node => {
+      const art = slot === 0 || (active && (slot > 0 && slot <= nearLimit || moving && (slot === -1 || order === departure)));
+      return <RiverTrack key={key} track={track} order={order} slot={slot} art={art} setNode={node => {
         if (node) nodes.current.set(order, node);
         else nodes.current.delete(order);
       }} />;

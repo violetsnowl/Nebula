@@ -84,6 +84,8 @@ class AudioPlayer {
   private order: number[] = [];
   /** 在 order 中的当前位置。 */
   private pos = -1;
+  /** 队列或播放顺序变更版本号（供星流「当前歌单」视图同步重排）。 */
+  private orderVersion = 0;
   /** 通过「下一首播放」插入、尚在等待播放的 queue 下标集合（FIFO 段标记）。 */
   private viaNextIdx = new Set<number>();
   private mode: PlayMode = 'sequential';
@@ -271,6 +273,7 @@ class AudioPlayer {
     this.retriedSongId = null;
     this.trialEndedId = null;
     this.consecutiveSkips = 0;
+    this.orderVersion++;
     this.loadAtOrder(this.pos);
   }
 
@@ -314,6 +317,139 @@ class AudioPlayer {
     if (this.wantsPlay) this.toggle();
   }
 
+  /** 为星流「当前歌单」模式返回真实播放队列的只读滑动窗口（含当前曲与前后待播曲，O(1) 切片）。 */
+  getFlowQueueView(): {
+    items: { track: Track; order: number; key: string }[];
+    cursor: number;
+    current: Track | null;
+    canPrev: boolean;
+    canNext: boolean;
+    orderVersion: number;
+    mode: PlayMode;
+    hasPlaylist: boolean;
+  } {
+    const backup = this.transientBackup;
+    const q = backup ? backup.queue : this.queue;
+    const ord = backup ? backup.order : this.order;
+    const p = backup ? backup.pos : this.pos;
+    if (!q.length || !ord.length) {
+      return {
+        items: [],
+        cursor: -1,
+        current: null,
+        canPrev: false,
+        canNext: false,
+        orderVersion: this.orderVersion,
+        mode: this.mode,
+        hasPlaylist: false,
+      };
+    }
+    if (!backup && p < 0 && this.state.song) {
+      const items: { track: Track; order: number; key: string }[] = [
+        {
+          track: this.state.song,
+          order: -1,
+          key: `foreign:${this.state.song.source}:${this.state.song.sourceId ?? this.state.song.id}`,
+        },
+      ];
+      const end = Math.min(ord.length, 14);
+      for (let i = 0; i < end; i++) {
+        const track = q[ord[i]!];
+        if (!track) continue;
+        items.push({ track, order: i, key: `${track.source}:${track.sourceId ?? track.id}:${i}` });
+      }
+      return {
+        items,
+        cursor: -1,
+        current: this.state.song,
+        canPrev: false,
+        canNext: ord.length > 0,
+        orderVersion: this.orderVersion,
+        mode: this.mode,
+        hasPlaylist: true,
+      };
+    }
+    const curIdx = p >= 0 && p < ord.length ? p : 0;
+    const start = Math.max(0, curIdx - 2);
+    const end = Math.min(ord.length, curIdx + 14);
+    const items: { track: Track; order: number; key: string }[] = [];
+    for (let i = start; i < end; i++) {
+      const track = q[ord[i]!];
+      if (!track) continue;
+      items.push({ track, order: i, key: `${track.source}:${track.sourceId ?? track.id}:${i}` });
+    }
+    return {
+      items,
+      cursor: curIdx,
+      current: q[ord[curIdx]!] ?? null,
+      canPrev: curIdx > 0,
+      canNext: ord.length > 1,
+      orderVersion: this.orderVersion,
+      mode: this.mode,
+      hasPlaylist: true,
+    };
+  }
+
+  /** 星流「当前歌单」模式的相对步进（支持滚轮合并多格直达目标，不经中间曲取链）。 */
+  stepFlowPlaylist(delta: number): void {
+    if (!delta) return;
+    if (this.transientBackup) {
+      const b = this.transientBackup;
+      this.transientBackup = null;
+      this.queue = b.queue;
+      this.order = b.order;
+      this.pos = b.pos;
+      this.orderVersion++;
+    }
+    if (!this.queue.length || !this.order.length) return;
+    if (this.order.length === 1) {
+      this.loadAtOrder(0);
+      return;
+    }
+    const base = this.pos < 0 ? (delta > 0 ? -1 : 0) : this.pos;
+    if (delta > 0) {
+      let target = base + delta;
+      if (target >= this.order.length) {
+        if (this.mode === 'random') this.order = this.buildRandomOrder(false);
+        this.orderVersion++;
+        target = target % this.order.length;
+      }
+      this.pos = target;
+    } else {
+      if (base <= 0) return;
+      this.pos = Math.max(0, base + delta);
+    }
+    this.viaNextIdx.delete(this.order[this.pos]!);
+    this.loadAtOrder(this.pos);
+  }
+
+  /** 从平台推荐流切回「当前歌单」或在歌单星流启动播放：若当前已在播歌单曲目则零中断保留。 */
+  resumePlaylistFromFlow(autoPlay = true): boolean {
+    if (this.transientBackup) {
+      const b = this.transientBackup;
+      this.transientBackup = null;
+      this.queue = b.queue;
+      this.order = b.order;
+      this.pos = b.pos;
+      this.orderVersion++;
+      if (!this.queue.length) {
+        this.emit();
+        return false;
+      }
+      const idx = this.pos >= 0 && this.pos < this.order.length ? this.pos : 0;
+      if (autoPlay) this.loadAtOrder(idx);
+      else this.emit();
+      return true;
+    }
+    if (!this.queue.length) return false;
+    if (!this.state.song) {
+      if (autoPlay) this.loadAtOrder(this.pos >= 0 && this.pos < this.order.length ? this.pos : 0);
+    } else if (autoPlay && !this.wantsPlay && !this.state.loading) {
+      this.toggle();
+    }
+    return true;
+  }
+
   /**
    * 换歌单但不打断当前播放（2026-11-14 用户确认）：新歌单成为播放队列，位置停在第一首之前（pos = -1）。
    * 当前这首继续播（暂停着就继续暂停）；它播完、出错跳过，或用户点「下一首」时，从新歌单第一首接上，
@@ -343,6 +479,7 @@ class AudioPlayer {
         this.state.song = { ...cur, id: FOREIGN_SONG_ID };
       }
     }
+    this.orderVersion++;
     this.emit();
   }
 
@@ -366,6 +503,7 @@ class AudioPlayer {
     this.state.failed = false;
     this.state.error = null;
     this.restorePosition(track);
+    this.orderVersion++;
     this.emit();
   }
 
@@ -404,6 +542,7 @@ class AudioPlayer {
     this.state.failed = false;
     this.state.error = null;
     this.restorePosition(this.state.song);
+    this.orderVersion++;
     this.emit();
   }
 
@@ -437,6 +576,7 @@ class AudioPlayer {
     while (insertAt < this.order.length && this.viaNextIdx.has(this.order[insertAt]!)) insertAt++;
     this.order.splice(insertAt, 0, idx);
     this.viaNextIdx.add(idx);
+    this.orderVersion++;
     this.emit();
   }
 
@@ -476,6 +616,7 @@ class AudioPlayer {
       remapped.add(i > qIdx ? i - 1 : i);
     }
     this.viaNextIdx = remapped;
+    this.orderVersion++;
     this.emit();
   }
 
@@ -545,6 +686,7 @@ class AudioPlayer {
       if (this.mode === 'random') {
         // 全歌单播完一轮后再洗牌，保证整轮内不重复
         this.order = this.buildRandomOrder(false);
+        this.orderVersion++;
       }
       this.pos = 0;
     }
@@ -614,6 +756,7 @@ class AudioPlayer {
       }
     }
     this.state.mode = mode;
+    this.orderVersion++;
     this.savePrefs();
     this.emit();
   }
@@ -698,6 +841,7 @@ class AudioPlayer {
     this.queue = [];
     this.order = [];
     this.pos = -1;
+    this.orderVersion++;
     this.failStreak = 0;
     this.state = {
       song: null,

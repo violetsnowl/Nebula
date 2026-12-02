@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountState } from '../../lib/accounts';
-import { audioPlayer } from '../../lib/audio/AudioPlayer';
+import { audioPlayer, type PlayMode } from '../../lib/audio/AudioPlayer';
+import { libraryService } from '../../lib/library';
 import { toFrontendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource, FlowState } from '../../main/services/recommendationFlow';
+
+export type StarflowChannel = 'playlist' | FlowSource;
+
+export interface FlowRiverTrack {
+  id: string;
+  title: string;
+  artist: string;
+  cover: string;
+}
+
+export interface FlowRiverItem {
+  key: string;
+  track: FlowRiverTrack;
+  order: number;
+}
 
 export const flowLabels: Record<FlowSource, string> = {
   'netease-fm': '网易云私人 FM',
@@ -34,7 +50,23 @@ type Session = {
   lastAlert: Alert;
   lastDirection: -1 | 1;
 };
-type View = { source: FlowSource; state?: FlowState; entries: Entry[]; cursor: number; alert: Alert; direction: -1 | 1 };
+
+export interface RecommendationFlowView {
+  channel: StarflowChannel;
+  source?: FlowSource;
+  state?: FlowState;
+  riverKey: string;
+  riverItems: FlowRiverItem[];
+  riverTarget: number;
+  current?: FlowRiverTrack;
+  canPrev: boolean;
+  canNext: boolean;
+  alert: Alert;
+  direction: -1 | 1;
+  playlistMode?: PlayMode;
+  activePlaybackId?: number;
+}
+
 const retained = 40;
 const coalesceMs = 110;
 let nextPlaybackId = -10000;
@@ -44,12 +76,91 @@ function signatureFor(accounts: Record<string, AccountState>, source: FlowSource
   return JSON.stringify([!!acc?.loggedIn, acc?.nickname ?? '', acc?.avatarUrl ?? '', acc?.auth ?? '']);
 }
 
+function buildRemoteRiver(session: Session): {
+  riverKey: string;
+  riverItems: FlowRiverItem[];
+  riverTarget: number;
+  current?: FlowRiverTrack;
+  canPrev: boolean;
+  canNext: boolean;
+} {
+  const origin = -(session.entries[0]?.playbackId ?? 0);
+  const target = origin + session.cursor;
+  const start = Math.max(0, session.cursor - 2);
+  const items: FlowRiverItem[] = [];
+  for (let i = start; i < session.entries.length && items.length < 15; i++) {
+    const t = session.entries[i]!.track;
+    items.push({
+      key: `${t.id}:${origin + i}`,
+      track: { id: t.id, title: t.title, artist: t.artist, cover: t.cover },
+      order: origin + i,
+    });
+  }
+  const queue = session.remote?.queue ?? [];
+  for (let q = 0; q < queue.length && items.length < 15; q++) {
+    const t = queue[q]!;
+    const idx = session.entries.length + q;
+    items.push({
+      key: `${t.id}:q:${origin + idx}`,
+      track: { id: t.id, title: t.title, artist: t.artist, cover: t.cover },
+      order: origin + idx,
+    });
+  }
+  const cur = session.entries[session.cursor]?.track;
+  return {
+    riverKey: `remote:${session.id ?? session.source}`,
+    riverItems: items,
+    riverTarget: target,
+    current: cur ? { id: cur.id, title: cur.title, artist: cur.artist, cover: cur.cover } : undefined,
+    canPrev: session.cursor > 0,
+    canNext: session.entries.length > session.cursor + 1 || queue.length > 0,
+  };
+}
+
+function buildPlaylistView(direction: -1 | 1): RecommendationFlowView {
+  const q = audioPlayer.getFlowQueueView();
+  const riverItems: FlowRiverItem[] = q.items.map(({ key, track, order }) => ({
+    key,
+    order,
+    track: {
+      id: `${track.source}:${track.sourceId ?? track.id}`,
+      title: track.title,
+      artist: track.artist,
+      cover: track.cover ?? '',
+    },
+  }));
+  const cur = q.current;
+  return {
+    channel: 'playlist',
+    riverKey: `playlist:${q.orderVersion}`,
+    riverItems,
+    riverTarget: q.cursor,
+    current: cur
+      ? {
+          id: `${cur.source}:${cur.sourceId ?? cur.id}`,
+          title: cur.title,
+          artist: cur.artist,
+          cover: cur.cover ?? '',
+        }
+      : undefined,
+    canPrev: q.canPrev,
+    canNext: q.canNext,
+    alert: null,
+    direction,
+    playlistMode: q.mode,
+    activePlaybackId: cur?.id,
+  };
+}
+
 export function useRecommendationFlow(enabled: boolean, accounts: Record<string, AccountState>) {
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<RecommendationFlowView | null>(null);
   const visibleRef = useRef(false);
+  const channelRef = useRef<StarflowChannel>('playlist');
+  const lastChannelRef = useRef<StarflowChannel | null>(null);
+  const lastRemoteSourceRef = useRef<FlowSource | null>(null);
   const switchingRef = useRef(false);
   const sessionRef = useRef<Session>();
-  const lastSourceRef = useRef<FlowSource | null>(null);
+  const playlistStepRef = useRef<{ delta: number; timer?: number; direction: -1 | 1 }>({ delta: 0, direction: 1 });
   const accountsRef = useRef(accounts);
   accountsRef.current = accounts;
   const operations = useRef(Promise.resolve());
@@ -57,34 +168,43 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     operations.current = operations.current.then(run).catch(() => {});
   }, []);
 
-  const publish = useCallback((session: Session, alert: Alert = null, direction?: -1 | 1) => {
+  const publishRemote = useCallback((session: Session, alert: Alert = null, direction?: -1 | 1) => {
     if (sessionRef.current !== session) return;
     session.lastAlert = alert;
     if (direction) session.lastDirection = direction;
-    if (!visibleRef.current) return;
+    if (!visibleRef.current || channelRef.current !== session.source) return;
+    const river = buildRemoteRiver(session);
+    const activeEntry = session.entries[session.cursor];
     setView({
+      channel: session.source,
       source: session.source,
       state: session.remote,
-      entries: [...session.entries],
-      cursor: session.cursor,
+      ...river,
       alert,
       direction: session.lastDirection,
+      activePlaybackId: activeEntry?.playbackId,
     });
+  }, []);
+
+  const publishPlaylist = useCallback((direction?: -1 | 1) => {
+    if (!visibleRef.current || channelRef.current !== 'playlist') return;
+    if (direction) playlistStepRef.current.direction = direction;
+    setView(buildPlaylistView(playlistStepRef.current.direction));
   }, []);
 
   const watchRefill = useCallback(function watchRefill(session: Session) {
     window.clearTimeout(session.peekTimer);
-    if (!visibleRef.current) return;
+    if (!visibleRef.current || channelRef.current !== session.source) return;
     let checks = 0;
     const peek = async () => {
-      if (sessionRef.current !== session || !visibleRef.current || !session.id || session.busy) return;
+      if (sessionRef.current !== session || !visibleRef.current || channelRef.current !== session.source || !session.id || session.busy) return;
       try {
         const response = await window.nebulaAPI?.recommendFlowPeek?.(session.id);
-        if (sessionRef.current !== session || !visibleRef.current || session.busy || !response?.ok || !response.data) return;
+        if (sessionRef.current !== session || !visibleRef.current || channelRef.current !== session.source || session.busy || !response?.ok || !response.data) return;
         const before = session.remote;
         session.remote = response.data;
         if (before?.status !== response.data.status || before?.queue.length !== response.data.queue.length ||
-            before?.endReason !== response.data.endReason || before?.retryAt !== response.data.retryAt) publish(session);
+            before?.endReason !== response.data.endReason || before?.retryAt !== response.data.retryAt) publishRemote(session);
         if (++checks < 30 && response.data.queue.length <= 3 && !response.data.endReason && !response.data.retryAt &&
             (response.data.status === 'ready' || response.data.status === 'loading')) {
           session.peekTimer = window.setTimeout(peek, 360);
@@ -92,34 +212,34 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
       } catch { /* 只读观察，不重试网络请求 */ }
     };
     session.peekTimer = window.setTimeout(peek, 180);
-  }, [publish]);
+  }, [publishRemote]);
 
-  const flush = useCallback(async function flush(session: Session) {
-    if (sessionRef.current !== session || !visibleRef.current || session.busy || !session.id) return;
+  const flushRemote = useCallback(async function flushRemote(session: Session) {
+    if (sessionRef.current !== session || !visibleRef.current || channelRef.current !== session.source || session.busy || !session.id) return;
     if (session.target === session.cursor) return;
     if (session.settleAt > performance.now()) {
-      session.timer = window.setTimeout(() => void flush(session), Math.ceil(session.settleAt - performance.now()));
+      session.timer = window.setTimeout(() => void flushRemote(session), Math.ceil(session.settleAt - performance.now()));
       return;
     }
     session.busy = true;
     window.clearTimeout(session.peekTimer);
     try {
-      while (session.target >= session.entries.length && sessionRef.current === session && visibleRef.current) {
+      while (session.target >= session.entries.length && sessionRef.current === session && visibleRef.current && channelRef.current === session.source) {
         if (session.remote?.endReason && !session.remote.queue.length) break;
         if (session.remote?.retryAt && session.remote.retryAt > Date.now() && !session.remote.queue.length) break;
         const taking = window.nebulaAPI?.recommendFlowTake?.(session.id);
-        if (session.remote && !session.remote.queue.length) publish(session, 'opening');
+        if (session.remote && !session.remote.queue.length) publishRemote(session, 'opening');
         const result = await taking;
         if (sessionRef.current !== session) return;
-        if (!result?.ok || !result.data) { session.target = Math.max(0, session.cursor); publish(session, 'unavailable'); return; }
+        if (!result?.ok || !result.data) { session.target = Math.max(0, session.cursor); publishRemote(session, 'unavailable'); return; }
         session.remote = result.data.state;
         const track = result.data.track;
         if (!track) break;
         session.entries.push({ track, playbackId: nextPlaybackId-- });
       }
-      if (sessionRef.current !== session || !visibleRef.current) return;
+      if (sessionRef.current !== session || !visibleRef.current || channelRef.current !== session.source) return;
       session.target = Math.min(session.target, session.entries.length - 1);
-      if (session.settleAt > performance.now()) { publish(session); return; }
+      if (session.settleAt > performance.now()) { publishRemote(session); return; }
       const entry = session.entries[session.target];
       if (entry && session.target !== session.cursor) {
         const direction = session.target < session.cursor ? -1 : 1;
@@ -130,48 +250,65 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
           session.cursor -= excess;
           session.target -= excess;
         }
-        publish(session, null, direction);
+        publishRemote(session, null, direction);
         switchingRef.current = true;
         try {
           audioPlayer.playFlowTrack(toFrontendTrack(entry.track, entry.playbackId));
         } finally {
           switchingRef.current = false;
         }
-      } else publish(session);
+      } else publishRemote(session);
     } catch {
       session.target = Math.max(0, session.cursor);
-      publish(session, 'unavailable');
+      publishRemote(session, 'unavailable');
     } finally {
       session.busy = false;
-      if (sessionRef.current === session && visibleRef.current) {
+      if (sessionRef.current === session && visibleRef.current && channelRef.current === session.source) {
         watchRefill(session);
-        if (session.target !== session.cursor) session.timer = window.setTimeout(() => void flush(session), Math.max(0, session.settleAt - performance.now()));
+        if (session.target !== session.cursor) session.timer = window.setTimeout(() => void flushRemote(session), Math.max(0, session.settleAt - performance.now()));
       }
     }
-  }, [publish, watchRefill]);
+  }, [publishRemote, watchRefill]);
 
   const move = useCallback((step: -1 | 1, automatic = false) => {
+    if (!visibleRef.current) return;
+    if (channelRef.current === 'playlist') {
+      const bucket = playlistStepRef.current;
+      bucket.delta = Math.max(-12, Math.min(12, bucket.delta + step));
+      bucket.direction = step;
+      window.clearTimeout(bucket.timer);
+      bucket.timer = window.setTimeout(() => {
+        const delta = bucket.delta;
+        bucket.delta = 0;
+        if (delta !== 0 && visibleRef.current && channelRef.current === 'playlist') {
+          audioPlayer.stepFlowPlaylist(delta);
+        }
+      }, coalesceMs);
+      return;
+    }
     const session = sessionRef.current;
-    if (!session || !visibleRef.current) return;
+    if (!session) return;
     if (automatic && session.cursor + 1 === session.entries.length && !session.remote?.queue.length && session.remote?.status !== 'loading') return;
     const candidate = Math.max(0, Math.min(session.cursor + 12, session.target + step));
     if (candidate === session.target && step < 0) return;
     session.target = candidate;
     session.settleAt = performance.now() + coalesceMs;
     window.clearTimeout(session.timer);
-    session.timer = window.setTimeout(() => void flush(session), coalesceMs);
-  }, [flush]);
+    session.timer = window.setTimeout(() => void flushRemote(session), coalesceMs);
+  }, [flushRemote]);
 
-  /** 仅退回主舞台，不断播、不销毁会话，以便再次进入星流时无缝接续上次曲目与队列。 */
+  /** 仅退回主舞台：不断播当前曲，不销毁平台星流保活会话，便于再次进入星流无缝续接。 */
   const leave = useCallback(() => {
-    const session = sessionRef.current;
     visibleRef.current = false;
+    window.clearTimeout(playlistStepRef.current.timer);
+    playlistStepRef.current.delta = 0;
     setView(null);
+    audioPlayer.setFlowNavigation(null);
+    const session = sessionRef.current;
     if (!session) return;
     window.clearTimeout(session.timer);
     window.clearTimeout(session.peekTimer);
     if (session.cursor >= 0) session.target = session.cursor;
-    audioPlayer.setFlowNavigation(null);
     const entry = session.entries[session.cursor];
     const state = audioPlayer.getState();
     if (entry && state.playing && state.song?.id === entry.playbackId && !session.acknowledged.has(entry.track.id) && session.id) {
@@ -180,8 +317,8 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     }
   }, []);
 
-  /** 彻底销毁当前星流会话（切换来源、显式重开、账号变更、关闭实验开关或卸载时调用；不打断已在播放的音频）。 */
-  const destroy = useCallback(() => {
+  /** 彻底销毁当前平台推荐流会话（切其他平台电台、重开、账号变更、关闭实验开关或卸载时调用；不打断音频）。 */
+  const destroyRemote = useCallback(() => {
     const session = sessionRef.current;
     sessionRef.current = undefined;
     if (!session) return;
@@ -198,11 +335,41 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     if (id) queue(async () => { await window.nebulaAPI?.recommendFlowClose?.(id); });
   }, [queue]);
 
-  const open = useCallback((source: FlowSource, restart = false) => {
+  /** 切换到「当前歌单」星流模式：保留平台推荐流会话，不打断当前已在播的歌单曲目。 */
+  const openPlaylistChannel = useCallback(() => {
     if (!enabled) return;
+    window.clearTimeout(playlistStepRef.current.timer);
+    playlistStepRef.current.delta = 0;
+    if (sessionRef.current) {
+      window.clearTimeout(sessionRef.current.timer);
+      window.clearTimeout(sessionRef.current.peekTimer);
+    }
+    audioPlayer.setFlowNavigation(null);
+    channelRef.current = 'playlist';
+    lastChannelRef.current = 'playlist';
+    visibleRef.current = true;
+    switchingRef.current = true;
+    try {
+      const resumed = audioPlayer.resumePlaylistFromFlow(true);
+      if (!resumed) {
+        const libSongs = libraryService.getState().songs;
+        if (libSongs.length) audioPlayer.playSong(libSongs[0]!, libSongs);
+      }
+    } finally {
+      switchingRef.current = false;
+    }
+    publishPlaylist(1);
+  }, [enabled, publishPlaylist]);
+
+  const openRemote = useCallback((source: FlowSource, restart = false) => {
+    if (!enabled) return;
+    window.clearTimeout(playlistStepRef.current.timer);
+    playlistStepRef.current.delta = 0;
     const currentSig = signatureFor(accountsRef.current, source);
     const existing = sessionRef.current;
-    lastSourceRef.current = source;
+    channelRef.current = source;
+    lastChannelRef.current = source;
+    lastRemoteSourceRef.current = source;
 
     // 命中同来源、同账号的保活会话：直接恢复画面，并接续上次那首歌（若本就正在播则零中断）
     if (!restart && existing && existing.source === source && existing.accountSig === currentSig && existing.id) {
@@ -210,7 +377,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
       audioPlayer.setFlowNavigation(move);
       const entry = existing.entries[existing.cursor];
       if (entry) {
-        publish(existing, null);
+        publishRemote(existing, null);
         const state = audioPlayer.getState();
         if (state.song?.id === entry.playbackId) {
           if (!state.playing && !state.loading) audioPlayer.toggle();
@@ -226,15 +393,15 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
       } else {
         existing.target = 0;
         existing.settleAt = 0;
-        publish(existing, existing.remote?.queue.length ? 'opening' : existing.lastAlert);
-        if (existing.remote?.queue.length) void flush(existing);
+        publishRemote(existing, existing.remote?.queue.length ? 'opening' : existing.lastAlert);
+        if (existing.remote?.queue.length) void flushRemote(existing);
         else watchRefill(existing);
       }
       return;
     }
 
-    // 首次进入、切换来源、账号变更或显式重开：收掉旧会话后新建
-    destroy();
+    // 首次进入、切换平台电台、账号变更或显式重开：收掉旧远端会话后新建
+    destroyRemote();
     visibleRef.current = true;
     const session: Session = {
       source,
@@ -250,7 +417,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     };
     sessionRef.current = session;
     audioPlayer.setFlowNavigation(move);
-    publish(session, 'opening');
+    publishRemote(session, 'opening');
     queue(async () => {
       if (sessionRef.current !== session) return;
       try {
@@ -259,27 +426,53 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
           if (result?.ok && result.data.status === 'open') await window.nebulaAPI?.recommendFlowClose?.(result.data.state.id);
           return;
         }
-        if (!result?.ok || result.data.status === 'closed') { publish(session, 'unavailable'); return; }
-        if (result.data.status !== 'open') { publish(session, 'login'); return; }
+        if (!result?.ok || result.data.status === 'closed') { publishRemote(session, 'unavailable'); return; }
+        if (result.data.status !== 'open') { publishRemote(session, 'login'); return; }
         session.id = result.data.state.id;
         session.remote = result.data.state;
-        if (visibleRef.current && session.remote.queue.length) void flush(session);
-        else publish(session);
-      } catch { publish(session, 'unavailable'); }
+        if (visibleRef.current && channelRef.current === source && session.remote.queue.length) void flushRemote(session);
+        else publishRemote(session);
+      } catch { publishRemote(session, 'unavailable'); }
     });
-  }, [enabled, destroy, move, publish, queue, flush, watchRefill]);
+  }, [enabled, destroyRemote, move, publishRemote, queue, flushRemote, watchRefill]);
 
-  /** 进入星流（优先续接已有会话或上次选中的已登录来源，否则落到推荐默认来源）。 */
-  const enter = useCallback((fallbackSource: FlowSource) => {
+  const selectChannel = useCallback((channel: StarflowChannel, restart = false) => {
+    if (channel === 'playlist') openPlaylistChannel();
+    else openRemote(channel, restart);
+  }, [openPlaylistChannel, openRemote]);
+
+  /**
+   * 入口智能分发：
+   *  - 若当前正在播保活的平台推荐流曲目，无缝回到该推荐流；
+   *  - 否则只要当前有用户歌单，默认以「当前歌单」铺成星流（不打断主舞台正在放的歌）；
+   *  - 无歌单时回退到上次已登录来源或默认推荐流。
+   */
+  const enter = useCallback((fallbackSource: FlowSource, hasPlaylist: boolean) => {
     const existing = sessionRef.current;
-    if (existing?.id && existing.accountSig === signatureFor(accountsRef.current, existing.source)) {
-      open(existing.source, false);
+    const state = audioPlayer.getState();
+    const activeEntry = existing && existing.cursor >= 0 ? existing.entries[existing.cursor] : undefined;
+    const currentlyPlayingRemote =
+      !!existing?.id &&
+      existing.accountSig === signatureFor(accountsRef.current, existing.source) &&
+      !!activeEntry &&
+      state.song?.id === activeEntry.playbackId;
+
+    if (currentlyPlayingRemote && existing) {
+      openRemote(existing.source, false);
       return;
     }
-    const remembered = lastSourceRef.current;
+    if (hasPlaylist) {
+      openPlaylistChannel();
+      return;
+    }
+    if (existing?.id && existing.accountSig === signatureFor(accountsRef.current, existing.source)) {
+      openRemote(existing.source, false);
+      return;
+    }
+    const remembered = lastRemoteSourceRef.current;
     const rememberedLogged = remembered && !!accountsRef.current[flowSourcePlatform[remembered]]?.loggedIn;
-    open(rememberedLogged ? remembered : fallbackSource, false);
-  }, [open]);
+    openRemote(rememberedLogged ? remembered : fallbackSource, false);
+  }, [openPlaylistChannel, openRemote]);
 
   // 任一星流平台登录状态变化时，清理其失效的保活会话；若正在看它则原地刷新状态
   const neteaseSig = signatureFor(accounts, 'netease-fm');
@@ -290,30 +483,36 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     if (!session) return;
     const latestSig = signatureFor(accountsRef.current, session.source);
     if (session.accountSig === latestSig) return;
-    const wasVisible = visibleRef.current;
+    const wasViewingThis = visibleRef.current && channelRef.current === session.source;
     const source = session.source;
-    destroy();
-    if (wasVisible && enabled) open(source, true);
-  }, [neteaseSig, qqSig, bodianSig, enabled, destroy, open]);
+    destroyRemote();
+    if (wasViewingThis && enabled) openRemote(source, true);
+  }, [neteaseSig, qqSig, bodianSig, enabled, destroyRemote, openRemote]);
 
   useEffect(() => {
     if (!enabled) {
       visibleRef.current = false;
+      window.clearTimeout(playlistStepRef.current.timer);
+      playlistStepRef.current.delta = 0;
       setView(null);
-      destroy();
+      destroyRemote();
     }
-  }, [enabled, destroy]);
+  }, [enabled, destroyRemote]);
 
-  useEffect(() => destroy, [destroy]);
+  useEffect(() => destroyRemote, [destroyRemote]);
 
   useEffect(() => audioPlayer.subscribe(() => {
+    if (visibleRef.current && channelRef.current === 'playlist') {
+      publishPlaylist();
+      return;
+    }
     const session = sessionRef.current;
     if (!session) return;
     const entry = session.entries[session.cursor];
     if (!entry) return;
     const state = audioPlayer.getState();
-    // 正在星流界面内且用户主动点播了非星流曲目（如搜索 / 歌单详情点歌）：收起星流画面，但保留星流会话以便下次续听
-    if (visibleRef.current && !switchingRef.current && state.song?.id !== entry.playbackId) {
+    // 正在平台推荐流界面内且用户主动点播了非推荐流曲目（如搜索 / 歌单详情点歌）：收起星流画面，但保留会话
+    if (visibleRef.current && channelRef.current === session.source && !switchingRef.current && state.song?.id !== entry.playbackId) {
       leave();
       return;
     }
@@ -322,9 +521,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
       session.acknowledged.add(entry.track.id);
       void window.nebulaAPI?.recommendFlowPlayed?.(id, entry.track.id).catch(() => {});
     }
-  }), [leave]);
+  }), [leave, publishPlaylist]);
 
-  return { view: enabled ? view : null, open, enter, leave, close: leave, move };
+  return { view: enabled ? view : null, open: openRemote, selectChannel, enter, leave, close: leave, move };
 }
-
-export type RecommendationFlowView = NonNullable<ReturnType<typeof useRecommendationFlow>['view']>;

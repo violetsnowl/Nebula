@@ -131,7 +131,7 @@ export default function App() {
   const flow = useRecommendationFlow(recommendation.enabled, accounts);
   const flowSource = accounts.netease?.loggedIn ? 'netease-fm' : accounts.qq?.loggedIn ? 'qq-radio'
     : accounts.bodian?.loggedIn ? 'bodian-recommend' : undefined;
-  const enterFlow = useCallback(() => flow.enter(flowSource ?? 'netease-fm'), [flowSource, flow.enter]);
+  const enterFlow = useCallback(() => flow.enter(flowSource ?? 'netease-fm', songs.length > 0), [flowSource, songs.length, flow.enter]);
   const toggleFlow = useCallback(() => {
     if (flow.view) flow.leave();
     else enterFlow();
@@ -245,8 +245,10 @@ export default function App() {
     handleBgFile,
   } = background;
   const foyerPalette = useFoyerPalette(showFoyer, bgSetting, resumeSong?.cover ?? '');
-  const flowEntry = flow.view?.entries[flow.view.cursor];
-  const flowPlaying = inPlayback && flowEntry?.playbackId === playerState.song?.id;
+  const flowCover = flow.view?.current?.cover;
+  const flowPlaying = inPlayback && (flow.view?.channel === 'playlist'
+    ? !!playerState.song
+    : flow.view?.activePlaybackId === playerState.song?.id);
   const fieldWanted = foyerEnabled && !nowPlayingOpen && (showFoyer || !!flow.view);
   const [fieldSeen, setFieldSeen] = useState(fieldWanted);
   if (fieldWanted && !fieldSeen) setFieldSeen(true);
@@ -645,16 +647,21 @@ export default function App() {
         >
       <BackgroundLayer setting={effectiveBgSetting} coverMode={bgSetting.type === 'cover' ? bgCoverMode : undefined} />
       {foyerEnabled && visible && !nowPlayingOpen && fieldPhase !== 'off' && <div className="foyer-field" data-phase={fieldPhase}>
-        <FlowAtmosphere cover={flowEntry?.track.cover} palette={showFoyer ? foyerPalette : undefined}
+        <FlowAtmosphere cover={flowCover} palette={showFoyer ? foyerPalette : undefined}
           revealWallpaper={!!flow.view && bgSetting.type !== 'cover'} paused={!showFoyer && !flowPlaying} />
       </div>}
       {flow.view && <RecommendationStage view={flow.view}
         accounts={accounts}
+        currentPlaylist={playlist.currentPlaylist}
+        hasPlaylist={songs.length > 0}
+        lyricLines={lyricLines}
+        songKey={playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none'}
+        hideLyrics={uiHideLyrics}
         playing={flowPlaying} sharedAtmosphere={foyerEnabled}
         hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
-        open={flow.open} close={flow.leave} move={flow.move} />}
+        selectChannel={flow.selectChannel} close={flow.leave} move={flow.move} />}
 
-      {!uiHideLyrics && (
+      {!uiHideLyrics && !flow.view && (
         <LyricsLayer
           lines={lyricLines}
           frameBus={frameBusRef.current}
@@ -669,7 +676,7 @@ export default function App() {
         />
       )}
       {/* 版面（样张 M）：舞台实验室选「版面」时，聆听中取代漫游歌词 */}
-      {!uiHideLyrics && (
+      {!uiHideLyrics && !flow.view && (
         <LyricPage
           lines={lyricLines}
           loading={lyricLoading}
@@ -679,7 +686,7 @@ export default function App() {
         />
       )}
       {/* 穿行（初版）：舞台实验室选「穿行」时，聆听中取代星云与漫游歌词 */}
-      {!uiHideLyrics && (
+      {!uiHideLyrics && !flow.view && (
         <TravelStage
           lines={lyricLines}
           loading={lyricLoading}
@@ -722,7 +729,7 @@ export default function App() {
       {foyerPhase !== 'off' && <Foyer phase={foyerPhase}
         song={resumeSong}
         onResume={resumeFromFoyer} onMain={songs.length ? dismissFoyer : undefined}
-        onFlow={recommendation.enabled && flowSource ? enterFlow : undefined}
+        onFlow={recommendation.enabled && (songs.length > 0 || flowSource) ? enterFlow : undefined}
         onImport={handleFoyerImport} onLogin={handleEmptyLogin} />}
 
       <TopBar
