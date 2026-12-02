@@ -183,3 +183,6 @@
 - #370（2026-12-02 星流开放给用户歌单 + 左上侧 3D 透视歌词场）：
   - **用户歌单接入星流视图**：`AudioPlayer` 新增只读队列滑窗 `getFlowQueueView()`、合并步进 `stepFlowPlaylist(delta)` 与跨流保活恢复 `resumePlaylistFromFlow()`；`useRecommendationFlow` 将 `StarflowChannel` 扩展为 `'playlist' | FlowSource`，使任意已载入歌单（含未登录三家推荐流平台的用户）均可直接使用星流由远及近的封面河流视图。星流来源玻璃弹层顶部新增当前歌单入口（显示真实歌单名与「当前 · 顺序/随机/单曲」），下方以细线隔出「平台推荐流」三项；实时联动播放模式与插队，在「当前歌单」与平台推荐流之间互切时不销毁挂起的平台会话，从主舞台切入当前歌单星流不断播。
   - **星流专属左上侧 3D 斜向透视歌词场（`FlowLyrics.tsx`）**：星流激活时卸载/隐藏主舞台漫游歌词与底部字幕，避免与中央封面打架；在左侧偏上至中段呈现微倾朝向中央封面的 3D 透视平面（`perspective: 1100px`、`rotateY(17deg)`、`transform-origin: 0% 50%`），复用听音空间同一套衬线字体、封面取色 `--ly-a` 与 `lib/listen/words.ts` 逐字扫光/波浪/长音引擎，克制仅显约 5 句原文（不显翻译/注音、无外发光与装饰星轨），不拦截滚轮切歌，与「听音空间」保持清晰边界。
+- #372（2026-12-02 桌面验收精修，已敲定）：
+  - 补齐当前句 `.u / .u .ch` 与整句 `.fls-whole .u` 的 `will-change: transform` 独立合成层与高刷屏单调时钟保护（消除逐字波浪像素级抖动），移除与 `background-clip: text` 扫光冲突的 `text-shadow`，切回与听音空间一致的默认波宽并补充 `document.fonts.ready` 重测；
+  - 星流歌词字号定稿放大至 `clamp(22px, 2.35vw, 34px)`（行高 `1.32`，容器高 `clamp(300px, 54vh, 500px)`），保持与中央封面充足留白。
