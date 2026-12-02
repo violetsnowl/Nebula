@@ -129,17 +129,20 @@ export default function App() {
   // ---------- 歌单/导入领域（组合层接线） ----------
   const playlist = usePlaylist();
   const recommendation = useRecommendationGate();
-  const flow = useRecommendationFlow(recommendation.enabled);
+  const flow = useRecommendationFlow(recommendation.enabled, accounts);
   const tonight = useTonightPlaylists(recommendation.enabled);
   const flowSource = accounts.netease?.loggedIn ? 'netease-fm' : accounts.qq?.loggedIn ? 'qq-radio'
     : accounts.bodian?.loggedIn ? 'bodian-recommend' : undefined;
-  const enterFlow = useCallback(() => flow.open(flowSource ?? 'netease-fm'), [flowSource, flow.open]);
-  const hasConstellation = !!(accounts.netease?.loggedIn || accounts.qq?.loggedIn || accounts.kugou?.loggedIn || accounts.applemusic?.loggedIn);
+  const enterFlow = useCallback(() => flow.enter(flowSource ?? 'netease-fm'), [flowSource, flow.enter]);
+  const toggleFlow = useCallback(() => {
+    if (flow.view) flow.leave();
+    else enterFlow();
+  }, [flow.view, flow.leave, enterFlow]);
 
   // 转发 ref：打破 TDZ，保持 hook 调用顺序稳定（resetImportState / beginImport 在其后定义）
   const sessionStartRef = useRef<() => void>(() => {});
   const commitRef = useRef<(c: ImportCommit) => void>(() => {});
-  const handleImportSessionStart = useCallback(() => { setFoyerDismissed(true); sessionStartRef.current(); }, []);
+  const handleImportSessionStart = useCallback(() => { setFoyerDismissed(true); flow.leave(); sessionStartRef.current(); }, [flow.leave]);
   const handleImportCommitted = useCallback((c: ImportCommit) => commitRef.current(c), []);
   const importer = usePlaylistImport({
     onSessionStart: handleImportSessionStart,
@@ -433,11 +436,11 @@ export default function App() {
 
   const openRecommendation = useCallback((meta: PlaylistMeta, tracks: DesktopTrack[]) => {
     dismissFoyer();
-    flow.close();
+    flow.leave();
     resetImportState();
     playlist.setCurrent(meta);
     beginImport(meta.name, tracks.map((track, index) => toFrontendTrack(track, index)));
-  }, [beginImport, dismissFoyer, flow.close, playlist.setCurrent, resetImportState]);
+  }, [beginImport, dismissFoyer, flow.leave, playlist.setCurrent, resetImportState]);
 
   useEffect(() => {
     audioPlayer.retryResolver = resolveTrackForPlay;
@@ -527,7 +530,7 @@ export default function App() {
   }, [showPanel]);
   /** 空状态「粘贴歌单链接」：左侧 Dock 的「导入」页 + 输入框聚焦。 */
   const [playlistDockRequest, setPlaylistDockRequest] = useState<
-    { panel: 'import' | 'playlists'; focusInput?: boolean; recommendations?: boolean; nonce: number } | undefined
+    { panel: 'import' | 'playlists'; focusInput?: boolean; nonce: number } | undefined
   >(undefined);
   const handleEmptyPasteLink = useCallback(() => {
     setPlaylistDockRequest((r) => ({ panel: 'import', focusInput: true, nonce: (r?.nonce ?? 0) + 1 }));
@@ -543,10 +546,6 @@ export default function App() {
     dismissFoyer();
     audioPlayer.toggle();
   }, [dismissFoyer]);
-  const handleEmptyConstellation = useCallback(() => {
-    setPlaylistDockRequest((request) => ({ panel: 'playlists', recommendations: true, nonce: (request?.nonce ?? 0) + 1 }));
-    showPanel('left');
-  }, [showPanel]);
 
   /** 全平台歌单一键刷新：只刷新已登录平台，账号信息与歌单一并重新拉取。 */
   const handleRefreshAll = useCallback(() => {
@@ -652,9 +651,12 @@ export default function App() {
           revealWallpaper={!!flow.view && bgSetting.type !== 'cover'} paused={!showFoyer && !flowPlaying} />
       </div>}
       {flow.view && <RecommendationStage view={flow.view}
+        accounts={accounts}
         playing={flowPlaying} sharedAtmosphere={foyerEnabled}
         hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
-        open={flow.open} close={flow.close} move={flow.move} saveTonight={tonight.save} />}
+        tonightDraft={tonight.draft} setTonightDraft={tonight.setDraft}
+        tonightSavedFingerprint={tonight.savedFingerprint}
+        open={flow.open} close={flow.leave} move={flow.move} saveTonight={tonight.save} />}
 
       {!uiHideLyrics && (
         <LyricsLayer
@@ -720,13 +722,11 @@ export default function App() {
         onPasteLink={handleEmptyPasteLink}
         onLocal={importer.openLocal}
         onFlow={recommendation.enabled && fewPlaylists ? enterFlow : undefined}
-        onConstellation={handleEmptyConstellation}
       />
       {foyerPhase !== 'off' && <Foyer phase={foyerPhase}
         song={resumeSong}
         onResume={resumeFromFoyer} onMain={songs.length ? dismissFoyer : undefined}
         onFlow={recommendation.enabled && flowSource ? enterFlow : undefined}
-        onConstellation={recommendation.enabled && hasConstellation ? handleEmptyConstellation : undefined}
         onImport={handleFoyerImport} onLogin={handleEmptyLogin} />}
 
       <TopBar
@@ -809,8 +809,10 @@ export default function App() {
         onDeleteMerged={merged.deleteMerged}
         onClearCurrentPlaylist={handleClearCurrentPlaylist}
         onClearMergeFeedback={merged.clearMergeFeedback}
+        recommendationEnabled={recommendation.enabled}
         onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
-        onEnterFlow={recommendation.enabled ? enterFlow : undefined}
+        inFlow={!!flow.view}
+        onToggleFlow={recommendation.enabled ? toggleFlow : undefined}
         tonightPlaylists={tonight.lists}
         onRemoveTonight={recommendation.enabled ? tonight.remove : undefined}
       />

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useVisualAtmosphere } from '../../hooks/background/VisualAtmosphereContext';
-import { flowLabels, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
+import { flowLabels, flowSourcePlatform, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
+import type { TonightDraftItem } from '../../hooks/recommendation/useTonightPlaylists';
+import type { AccountState } from '../../lib/accounts';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource } from '../../main/services/recommendationFlow';
+import { platformMeta } from '../platforms';
 import { TonightConstellation } from './TonightConstellation';
 import { FlowAtmosphere } from './FlowAtmosphere';
 import { FlowRiver } from './FlowRiver';
@@ -10,11 +13,15 @@ import './recommendation.css';
 
 type Props = {
   view: RecommendationFlowView;
+  accounts: Record<string, AccountState>;
   playing: boolean;
   hidden: boolean;
   blocked: boolean;
   failed: boolean;
   sharedAtmosphere?: boolean;
+  tonightDraft: TonightDraftItem[];
+  setTonightDraft: Dispatch<SetStateAction<TonightDraftItem[]>>;
+  tonightSavedFingerprint: string;
   move: (step: -1 | 1) => void;
   open: (source: FlowSource, restart?: boolean) => void;
   close: () => void;
@@ -39,8 +46,25 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
   return failed ? '这首歌暂不可播放，可手动切换。' : '';
 }
 
-export function RecommendationStage({ view, playing, hidden, blocked, failed, sharedAtmosphere, move, open, close, saveTonight }: Props) {
+export function RecommendationStage({
+  view,
+  accounts,
+  playing,
+  hidden,
+  blocked,
+  failed,
+  sharedAtmosphere,
+  tonightDraft,
+  setTonightDraft,
+  tonightSavedFingerprint,
+  move,
+  open,
+  close,
+  saveTonight,
+}: Props) {
   const stage = useRef<HTMLElement>(null);
+  const sourceMenuRef = useRef<HTMLDivElement>(null);
+  const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const { isCoverBackground } = useVisualAtmosphere();
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.entries[view.cursor]?.track;
@@ -54,13 +78,41 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, sh
     return () => document.removeEventListener('visibilitychange', change);
   }, []);
 
+  // 隐藏或被浮层阻断时自动收起星流来源弹层
+  useEffect(() => {
+    if (hidden || blocked) setSourceMenuOpen(false);
+  }, [hidden, blocked]);
+
+  // 点击弹层外部 / 按 Escape 收起星流来源弹层（优先拦截 Escape，避免误退星流）
+  useEffect(() => {
+    if (!sourceMenuOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (sourceMenuRef.current && !sourceMenuRef.current.contains(event.target as Node)) {
+        setSourceMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setSourceMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [sourceMenuOpen]);
+
   useEffect(() => {
     const node = stage.current;
     if (!node || hidden || blocked) return;
     let wheelAt = 0;
     let wheelDelta = 0;
     const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.altKey || (event.target as HTMLElement | null)?.closest('button, select')) return;
+      if (event.ctrlKey || event.altKey || (event.target as HTMLElement | null)?.closest('button, select, .flow-source-pop')) return;
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1);
       const now = performance.now();
@@ -74,7 +126,7 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, sh
     };
     const keyboard = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return;
-      if (document.querySelector('.side-dock [aria-expanded="true"], [role="dialog"]')) return;
+      if (document.querySelector('.side-dock [aria-expanded="true"], [role="dialog"], .flow-source-pop')) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopPropagation();
@@ -86,13 +138,30 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, sh
     return () => { node.removeEventListener('wheel', wheel); window.removeEventListener('keydown', keyboard, true); };
   }, [hidden, blocked, move, close]);
 
+  // 来源列表排序：已登录来源优先，保持原有固定次序
+  const orderedSources = [...sources].sort((a, b) => {
+    const aLogged = !!accounts[flowSourcePlatform[a]]?.loggedIn;
+    const bLogged = !!accounts[flowSourcePlatform[b]]?.loggedIn;
+    if (aLogged !== bLogged) return aLogged ? -1 : 1;
+    return sources.indexOf(a) - sources.indexOf(b);
+  });
+
+  const activePlatformMeta = platformMeta(flowSourcePlatform[view.source]);
+
   return (
     <section className="flow-stage" ref={stage} hidden={hidden} aria-label="星流" tabIndex={-1}
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
       {!hidden && visible && !sharedAtmosphere && <FlowAtmosphere cover={current?.cover ?? ''} revealWallpaper={!isCoverBackground} paused={!playing} />}
       {!hidden && visible && current && <FlowRiver key={view.state?.id ?? view.source} view={view} active={playing} />}
       {current && <div className="flow-cover-hit" aria-hidden="true" />}
-      <TonightConstellation current={current} active={!hidden && !blocked} save={saveTonight} />
+      <TonightConstellation
+        current={current}
+        active={!hidden && !blocked}
+        tracks={tonightDraft}
+        setTracks={setTonightDraft}
+        savedFingerprint={tonightSavedFingerprint}
+        save={saveTonight}
+      />
       <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>
       <div className="flow-current" aria-live="polite">
         <h2>{current?.title ?? '星流'}</h2>
@@ -102,10 +171,55 @@ export function RecommendationStage({ view, playing, hidden, blocked, failed, sh
         <p className="flow-status" role="status">{status}</p>
         <div className="flow-controls">
           <button type="button" aria-label="星流上一首" onClick={() => move(-1)} disabled={view.cursor <= 0}>↑</button>
-          <label className="flow-source">星流 · <select aria-label="星流来源" value={view.source}
-            onChange={event => open(event.target.value as FlowSource)}>
-            {sources.map(source => <option value={source} key={source}>{flowLabels[source]}</option>)}
-          </select></label>
+          <div className="flow-source-wrap" ref={sourceMenuRef}>
+            <button
+              type="button"
+              className={`flow-source-btn${sourceMenuOpen ? ' is-open' : ''}`}
+              aria-haspopup="listbox"
+              aria-expanded={sourceMenuOpen}
+              aria-label="星流来源"
+              onClick={() => setSourceMenuOpen(openNow => !openNow)}
+            >
+              <span className="flow-source-prefix">星流</span>
+              <span className="flow-source-sep" aria-hidden="true">·</span>
+              {activePlatformMeta.logo ? <img src={activePlatformMeta.logo} alt="" className="flow-source-logo" /> : null}
+              <span className="flow-source-label">{flowLabels[view.source]}</span>
+              <svg className="flow-source-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {sourceMenuOpen && (
+              <div className="flow-source-pop glass-g3" role="listbox" aria-label="切换星流来源">
+                {orderedSources.map(source => {
+                  const platform = flowSourcePlatform[source];
+                  const logged = !!accounts[platform]?.loggedIn;
+                  const meta = platformMeta(platform);
+                  const active = source === view.source;
+                  return (
+                    <button
+                      key={source}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`flow-source-item${active ? ' is-current' : ''}${!logged ? ' is-unlogged' : ''}`}
+                      onClick={() => {
+                        setSourceMenuOpen(false);
+                        if (source !== view.source) open(source);
+                      }}
+                    >
+                      <span className="flow-source-item-main">
+                        {meta.logo ? <img src={meta.logo} alt="" className="flow-source-logo" /> : null}
+                        <span>{flowLabels[source]}</span>
+                      </span>
+                      <span className="flow-source-item-meta">
+                        {active ? '当前' : !logged ? '未登录' : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           <button type="button" aria-label="星流下一首" onClick={() => move(1)} disabled={!view.state || restart}>↓</button>
         </div>
         {status && !hasNext && (restart ? <button className="flow-retry" type="button" onClick={() => open(view.source, true)}>重新打开星流</button>

@@ -29,8 +29,8 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
     await page.getByRole('navigation', { name: '左侧工具' }).getByRole('button', { name: '歌单', exact: true }).click();
   };
   const enterFlow = async (page) => {
-    await openDock(page);
-    await page.getByRole('button', { name: '进入星流' }).click();
+    await page.mouse.move(1, Math.round(policy.height / 2));
+    await page.getByRole('navigation', { name: '左侧工具' }).getByRole('button', { name: '进入星流', exact: true }).click();
     await page.locator('.flow-orbit[data-ready] img').first().waitFor({ state: 'visible' });
     await playing(page);
     await park(page);
@@ -155,19 +155,10 @@ function runScenarios({ fresh, record, capture, diagnose, policy, report, save, 
     await fresh({ recommendation: true }, async ({ page, meta }) => {
       await stageReady(page);
       await openDock(page);
-      await page.getByRole('button', { name: '今日星团', exact: true }).click();
-      const row = page.locator('.rec-source').filter({ hasText: 'QQ 音乐日推' });
-      const condense = async () => {
-        await page.evaluate(() => localStorage.removeItem('music-nebula.constellation-seen.qq-daily'));
-        await mark(page, 'constellation-load');
-        await row.locator('.rec-action').click();
-        await row.locator('.rec-cover.is-gathering').waitFor({ state: 'visible' });
-        await row.locator('.rec-cover.is-gathering').waitFor({ state: 'hidden' });
-      };
-      record('constellation-gather', meta, [await capture(page, 'constellation-gather', condense)], true);
-      await diagnose(page, 'constellation-gather', () => capture(page, 'constellation-gather', condense));
+      const row = page.locator('.sd-panel.sd-left .pl-row').filter({ hasText: '每日推荐' }).first();
+      await row.waitFor({ state: 'visible' });
       await park(page);
-      const open = async () => { await mark(page, 'constellation-open'); await row.locator('.rec-entry').click(); await sleep(1100); };
+      const open = async () => { await mark(page, 'constellation-open'); await row.click(); await sleep(1100); };
       record('constellation-open', meta, [await capture(page, 'constellation-open', open)], true);
     });
   }

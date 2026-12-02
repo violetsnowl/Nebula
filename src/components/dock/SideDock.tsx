@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useOverlayScrollbar } from '../../lib/overlayScrollbar';
 import { useGlass } from '../../lib/glass';
 import './panel-kit.css';
@@ -17,6 +17,12 @@ export interface SideDockItem {
   id: string;
   label: string;
   icon: ReactNode;
+  /** 可选直达动作（如星云/星流双向切换球）：点按不展开侧面板，先关闭已开面板再执行动作。 */
+  onAction?: () => void;
+  /** 在该小球上方画一道极细的视觉分隔线（区分面板页签与空间直达切换）。 */
+  dividerBefore?: boolean;
+  /** 附加到小球按钮上的类名（用于双向图标形态切换）。 */
+  className?: string;
 }
 
 interface SideDockProps {
@@ -43,12 +49,12 @@ interface SideDockProps {
 /** 点这些界面时侧面板保持打开（播放条、顶栏、另一侧 Dock、弹窗、弹层、提示）。 */
 const KEEP_OPEN =
   '.side-dock, .player-surface, .topbar, .info-overlay, .ctx-menu, .ctx-backdrop, ' +
-  '.queue-pop, .vol-pop, .quality-pop, .tooltip-bubble, .center-btn, .lyric-probe, ' +
+  '.queue-pop, .vol-pop, .quality-pop, .flow-source-pop, .tooltip-bubble, .center-btn, .lyric-probe, ' +
   // 首次启动空状态的三个按钮：面板开着时点它们不能被「点外面关面板」吞掉（第一下只关面板、第二下才生效）
   '.empty-nebula .en-acts';
 
-/** 比侧面板更靠上的浮层：它们存在时 Esc 先归它们（评论 / 信息弹窗、右键菜单、二级播放页、队列 / 音质 / 音量弹层）。 */
-const ABOVE_PANEL = '.info-overlay, .ctx-menu, .queue-pop, .quality-pop, .vol-pop';
+/** 比侧面板更靠上的浮层：它们存在时 Esc 先归它们（评论 / 信息弹窗、右键菜单、二级播放页、队列 / 音质 / 音量 / 星流来源弹层）。 */
+const ABOVE_PANEL = '.info-overlay, .ctx-menu, .queue-pop, .quality-pop, .vol-pop, .flow-source-pop';
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 function Orb({
@@ -74,9 +80,9 @@ function Orb({
     <button
       ref={ref}
       type="button"
-      className={`sd-orb glass-g2${active ? ' is-active' : ''}`}
+      className={`sd-orb glass-g2${active ? ' is-active' : ''}${item.className ? ` ${item.className}` : ''}`}
       aria-label={item.label}
-      aria-pressed={active}
+      aria-pressed={item.onAction ? undefined : active}
       data-tip={tip ? item.label : undefined}
       data-tip-side={tipSide}
       onClick={onClick}
@@ -195,15 +201,24 @@ export function SideDock({
         }}
       >
         {items.map((it) => (
-          <Orb
-            key={it.id}
-            item={it}
-            active={active === it.id}
-            glass={shown}
-            tip={active === null}
-            tipSide={side === 'left' ? 'right' : 'left'}
-            onClick={() => onActiveChange(active === it.id ? null : it.id)}
-          />
+          <Fragment key={it.id}>
+            {it.dividerBefore && <span className="sd-rail-sep" aria-hidden="true" />}
+            <Orb
+              item={it}
+              active={!it.onAction && active === it.id}
+              glass={shown}
+              tip={active === null}
+              tipSide={side === 'left' ? 'right' : 'left'}
+              onClick={() => {
+                if (it.onAction) {
+                  if (active !== null) onActiveChange(null);
+                  it.onAction();
+                  return;
+                }
+                onActiveChange(active === it.id ? null : it.id);
+              }}
+            />
+          </Fragment>
         ))}
       </nav>
       <section

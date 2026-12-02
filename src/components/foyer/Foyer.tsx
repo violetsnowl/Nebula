@@ -23,19 +23,17 @@ type Props = {
   onResume: () => void;
   onMain?: () => void;
   onFlow?: () => void;
-  onConstellation?: () => void;
   onImport: () => void;
   onLogin: () => void;
 };
 
-export function Foyer({ phase, song, onResume, onMain, onFlow, onConstellation, onImport, onLogin }: Props) {
+export function Foyer({ phase, song, onResume, onMain, onFlow, onImport, onLogin }: Props) {
   const [welcome] = useState(() => greeting(new Date().getHours()));
   const [brokenArt, setBrokenArt] = useState('');
   if (phase === 'off') return null;
   const leaving = phase === 'leaving';
   const primary = onFlow ? { label: '进入星流', action: onFlow }
-    : onConstellation ? { label: '今日星团', action: onConstellation }
-      : onMain ? { label: '进入星云', action: onMain } : { label: '导入音乐', action: onImport };
+    : onMain ? { label: '进入星云', action: onMain } : { label: '导入音乐', action: onImport };
   return <section className="foyer" aria-labelledby="foyer-title" aria-hidden={leaving || undefined}>
     <div className="foyer-copy">
       <h1 id="foyer-title">{welcome}</h1>
@@ -50,11 +48,10 @@ export function Foyer({ phase, song, onResume, onMain, onFlow, onConstellation, 
         {primary.label} <Arrow />
       </button>}
       <div className="foyer-links">
-        {onConstellation && (song || primary.action !== onConstellation) && <button type="button" disabled={leaving} onClick={onConstellation}>今日星团</button>}
         {onFlow && song && <button type="button" disabled={leaving} onClick={onFlow}>进入星流</button>}
         {onMain && (song || primary.action !== onMain) && <button type="button" disabled={leaving} onClick={onMain}>进入星云</button>}
-        {!onMain && (onFlow || onConstellation) && <button type="button" disabled={leaving} onClick={onImport}>导入音乐</button>}
-        {!onMain && !onFlow && !onConstellation && <button type="button" disabled={leaving} onClick={onLogin}>连接音乐平台</button>}
+        {!onMain && onFlow && <button type="button" disabled={leaving} onClick={onImport}>导入音乐</button>}
+        {!onMain && !onFlow && <button type="button" disabled={leaving} onClick={onLogin}>连接音乐平台</button>}
       </div>
     </div>
   </section>;

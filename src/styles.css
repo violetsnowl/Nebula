@@ -265,7 +265,8 @@ body {
    液态参数下它们压在亮色封面上会整块透色，背后卡片的圆角轮廓还会正好框住某一行，像一块独立的胶囊。 */
 .queue-pop,
 .quality-pop,
-.search-drop {
+.search-drop,
+.flow-source-pop {
   --g3-blur: 18px;
   --g3-tint: 0.28;
   --g3-sat: 1.4;
@@ -4851,6 +4852,54 @@ body {
   transform: scale(0.93);
 }
 
+/* 左侧工具列内部分隔线（区分「面板页签」与「星云 ↔ 星流」空间直达球） */
+.sd-rail-sep {
+  width: 14px;
+  height: 1px;
+  margin: -2px auto;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 双向空间切换球内的双图样叠层：在主舞台显「星流」、在星流显「星云」，切换时轻旋交叉淡变 */
+.sd-orb-swap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+.sd-orb-swap svg {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  transition:
+    opacity 0.26s var(--ease-std),
+    transform 0.34s var(--ease-std);
+}
+
+.sd-orb-swap .sd-glyph-flow {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+.sd-orb-swap .sd-glyph-nebula {
+  opacity: 0;
+  transform: scale(0.72) rotate(-18deg);
+}
+
+.sd-orb.is-in-flow .sd-orb-swap .sd-glyph-flow {
+  opacity: 0;
+  transform: scale(0.72) rotate(18deg);
+}
+
+.sd-orb.is-in-flow .sd-orb-swap .sd-glyph-nebula {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
 /* 当前页签：小球"点亮"——更实的玻璃 + 更亮的内缘，不加外发光 */
 .sd-orb.is-active {
   color: var(--fg);
@@ -4931,7 +4980,8 @@ body {
   .sd-rail,
   .sd-panel,
   .sd-seam,
-  .sd-orb-icon {
+  .sd-orb-icon,
+  .sd-orb-swap svg {
     transition: none !important;
   }
   /* 减弱动效时加深照旧过渡 */

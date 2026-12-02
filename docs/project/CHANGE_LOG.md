@@ -6,6 +6,24 @@
 
 ---
 
+## #368 — 2026-12-02 — 推荐歌单归入歌单列表、星流双向切换球、来源玻璃弹层与退出不停播保活
+
+- 目标：响应用户桌面验收反馈，重整实验特性「推荐流」与「门厅」的前端入口与星流生命周期——将有界推荐歌单自然归入歌单列表底部，取消独立「今日星团」；在左侧 Dock 增加星云/星流双向切换球；修掉星流原生下拉框白底白字导致 QQ 猜你喜欢与波点推荐隐身的缺陷；拆分「退回主舞台」与「销毁会话」实现退回主舞台不断播、重进无缝续接上次曲目与今夜星座草稿。默认关闭实验开关时主界面零变化。
+- 改动点：
+  - **系统推荐歌单并入左侧「歌单」面板**（新增 `src/hooks/recommendation/useRecommendedPlaylists.ts`，更新 `src/components/PlaylistDock.tsx`，删除 `src/components/recommendation/ConstellationShelf.tsx`）：取消独立「今日星团」折叠区与纯文字「进入星流」按钮；在用户歌单下方新增「系统推荐歌单」分组（全平台筛选与单平台筛选逻辑一致，无推荐平台自动不显示），展示层级、封面尺寸、当前项高亮与点击推入详情均与用户歌单一致；打开歌单面板时按需静默拉取并复用当日快照，点右上角「刷新」一并刷新，不进入「整合多歌单」。
+  - **左侧 Dock 第 3 颗双向切换小球**（`src/components/dock/SideDock.tsx`、`src/components/PlaylistDock.tsx`、`src/styles.css`）：在「歌单 / 导入」下方以极细分隔线隔出第 3 颗 G2 透镜球；在主舞台显示星流轨迹+领航星图样（提示「进入星流」），在星流内显示立体封面星群图样（提示「回到星云」），双向切换伴随轻旋交叉淡变（遵守减弱动效与 §6 无外发光/无圆形悬停底约定）。
+  - **星流来源切换改用 G3 玻璃弹层**（`src/components/recommendation/RecommendationStage.tsx`、`src/components/recommendation/recommendation.css`、`src/styles.css`）：弃用浏览器原生 `<select>`（修复 Windows 浅色原生弹层下浅色文字隐身导致看不到 QQ 猜你喜欢 / 波点推荐的问题），改用与播放条「音质 / 播放来源」同风格的 `.flow-source-pop.glass-g3` 弹层，带平台图标、已登录优先、当前项高亮（`--acc-l`）与「未登录」弱标，按 `Esc` 优先收起弹层而不误退星流。
+  - **星流退出不停播、会话与今夜星座草稿保活**（`src/hooks/recommendation/useRecommendationFlow.ts`、`src/hooks/recommendation/useTonightPlaylists.ts`、`src/components/recommendation/TonightConstellation.tsx`、`src/App.tsx`）：拆分 `leave()` 与 `destroy()`——从星流回主舞台时仅收起画面并交回常规播放导航，**不再暂停当前播放曲目、不再关闭前后端星流会话**；再次进入星流无缝恢复上次来源、曲目与队列（沿用「进入星流即播放」策略：若仍在放该曲则零中断续播，若在主舞台切过歌则直接续播上次停住的那首）；同时把「今夜星座」未保存草稿提升至顶层，往返主舞台不丢已留下的星。
+  - **门厅、空状态与性能脚本同步**（`src/components/foyer/Foyer.tsx`、`src/components/EmptyNebula.tsx`、`src/App.tsx`、`scripts/perf-scenarios.cjs`、`docs/project/FOYER.md`、`docs/project/RECOMMEND_FLOW.md`）：移除门厅与空状态里的「今日星团」按钮，门厅底部精简为「进入星流 · 进入星云」；同步更新 `perf-scenarios.cjs` 里的星流与推荐歌单选择器。
+- 验证：
+  - `pnpm build`（tsc + vite 单文件构建）、`pnpm check:arch`、`pnpm build:desktop` 全绿；
+  - `pnpm qa` 全部通过（控制台 0 错误）；
+  - `pnpm qa:backend` 全量后端离线回归（含 `recommendation-regression`）全部通过；
+  - 无头 Chrome 10 项交互专项验证（基于实际构建产物 + 隔离 mock IPC）：门厅去今日星团、左 Dock 第三球双图样切换与交叉淡变、G3 来源弹层三来源可读与 Esc 优先级、退回主舞台不停播且不销毁会话、重进星流保活曲目与今夜星座草稿、主舞台切歌后重进续播、系统推荐歌单位于用户歌单下方且单平台/无推荐平台筛选与点击进详情全过，控制台 0 错误。
+- 遗留与待验收：等待用户在桌面版验收上述四处改动；星流页面内细节与歌词呈现留待用户后续单独细扣。
+
+---
+
 ## #367 — 2026-12-01 — 性能专项最终收口验收（240 Hz 全量复测与 2.5 小时正式挂机）
 
 - 目标：在 `#366`（`c8e3c3ba`、`dist/index.html` `16b8f46616c6`、`dist-main/index.cjs` `a963347b844f`）单一构建上完成全部性能终验（第 1 轮常规全量 + 第 2 轮 2.5 小时正式挂机），核查按曲目增长缓存的容量上限，沉淀终验报告与状态快照并关闭 `#357–#367` 性能专项（本次仅文档更新，不改业务代码）。

@@ -81,10 +81,9 @@ interface EmptyNebulaProps {
   onPasteLink: () => void;
   onLocal: () => void;
   onFlow?: () => void;
-  onConstellation?: () => void;
 }
 
-export const EmptyNebula = memo(function EmptyNebula({ phase, onLogin, onPasteLink, onLocal, onFlow, onConstellation }: EmptyNebulaProps) {
+export const EmptyNebula = memo(function EmptyNebula({ phase, onLogin, onPasteLink, onLocal, onFlow }: EmptyNebulaProps) {
   if (phase === 'off') return null;
   const show = phase === 'on';
 
@@ -117,10 +116,9 @@ export const EmptyNebula = memo(function EmptyNebula({ phase, onLogin, onPasteLi
         <h2>把你的歌，放进星云</h2>
         <p>登录一个音乐平台，你的歌单会自动出现在左侧；也可以直接粘贴一个歌单链接，或者选一个本地文件夹。</p>
         <div className="en-acts">
-          {onFlow && <>
+          {onFlow && (
             <button type="button" className="en-btn en-btn--primary" onClick={onFlow}>进入星流</button>
-            <button type="button" className="en-btn en-btn--sec" onClick={onConstellation}>今日星团</button>
-          </>}
+          )}
           <button type="button" className={onFlow ? 'en-btn en-btn--text' : 'en-btn en-btn--primary'} onClick={onLogin}>
             登录音乐平台
           </button>

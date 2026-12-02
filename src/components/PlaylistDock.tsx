@@ -12,7 +12,10 @@ import type { ImportStatus } from './ImportBar';
 import { DOCK_PLATFORM_ORDER, platformMeta } from './platforms';
 import { SideDock } from './dock/SideDock';
 import { IconChevronLeft, IconChevronRight, IconFolder } from './icons';
-import { ConstellationShelf } from './recommendation/ConstellationShelf';
+import {
+  useRecommendedPlaylists,
+  type RecommendedPlaylistEntry,
+} from '../hooks/recommendation/useRecommendedPlaylists';
 import { tonightPlatform, type TonightPlaylist } from '../hooks/recommendation/useTonightPlaylists';
 import './dock/left-panel.css';
 
@@ -46,7 +49,7 @@ interface PlaylistDockProps {
   /** 面板开 / 关：通知边缘感应钉住或解除。 */
   onPinChange: (open: boolean) => void;
   /** 外部打开某一页（首次启动空状态的「粘贴歌单链接」）：nonce 变化时打开 panel 页，focusInput 时聚焦链接输入框。 */
-  openRequest?: { panel: PanelId; focusInput?: boolean; recommendations?: boolean; nonce: number };
+  openRequest?: { panel: PanelId; focusInput?: boolean; nonce: number };
   mergedPlaylists?: MergedPlaylistSummary[];
   mergeBusy?: boolean;
   mergeError?: string;
@@ -57,8 +60,10 @@ interface PlaylistDockProps {
   onDeleteMerged?: (id: string) => Promise<boolean>;
   onClearCurrentPlaylist?: () => void;
   onClearMergeFeedback?: () => void;
+  recommendationEnabled?: boolean;
   onOpenRecommendation?: (meta: PlaylistMeta, tracks: DesktopTrack[]) => void;
-  onEnterFlow?: () => void;
+  inFlow?: boolean;
+  onToggleFlow?: () => void;
   tonightPlaylists?: TonightPlaylist[];
   onRemoveTonight?: (id: string) => boolean;
 }
@@ -249,8 +254,10 @@ export const PlaylistDock = memo(function PlaylistDock({
   onDeleteMerged,
   onClearCurrentPlaylist,
   onClearMergeFeedback,
+  recommendationEnabled = false,
   onOpenRecommendation,
-  onEnterFlow,
+  inFlow = false,
+  onToggleFlow,
   tonightPlaylists = [],
   onRemoveTonight,
 }: PlaylistDockProps) {
@@ -267,7 +274,6 @@ export const PlaylistDock = memo(function PlaylistDock({
     if (!openRequest || openRequest.nonce === handledReq.current) return;
     handledReq.current = openRequest.nonce;
     setActive(openRequest.panel);
-    if (openRequest.recommendations) setNav({ view: 'list', prev: null, dir: 'back', entered: true });
     if (openRequest.focusInput) setFocusPending(true);
   }, [openRequest]);
   useEffect(() => {
@@ -295,6 +301,9 @@ export const PlaylistDock = memo(function PlaylistDock({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [localDeleteFailed, setLocalDeleteFailed] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [recRefreshNonce, setRecRefreshNonce] = useState(0);
+  const [recDetailError, setRecDetailError] = useState('');
+  const recLoadSeqRef = useRef(0);
 
   useEffect(
     () => () => {
@@ -327,6 +336,8 @@ export const PlaylistDock = memo(function PlaylistDock({
     !!currentPlaylist && currentPlaylist.platform === platform && currentPlaylist.id === id;
 
   const openPlaylist = (pl: SelectedPlaylist) => {
+    recLoadSeqRef.current++;
+    setRecDetailError('');
     onClearMergeFeedback?.();
     setConfirmDeleteId(null);
     setSourcesOpen(false);
@@ -334,6 +345,72 @@ export const PlaylistDock = memo(function PlaylistDock({
     if (!isCurrent(pl.platform, pl.id)) onImportPlaylist(pl.platform, pl.id);
     setSel(pl);
     go('detail');
+  };
+
+  const openRecommendedEntry = (item: RecommendedPlaylistEntry) => {
+    const seq = ++recLoadSeqRef.current;
+    setRecDetailError('');
+    onClearMergeFeedback?.();
+    setConfirmDeleteId(null);
+    setSourcesOpen(false);
+    const selected: SelectedPlaylist = {
+      platform: item.platform,
+      id: item.id,
+      name: item.name,
+      cover: item.cover,
+      recommendation: true,
+      trackCount: item.trackCount,
+    };
+    setSel(selected);
+    go('detail');
+    if (isCurrent(item.platform, item.id)) return;
+    if (item.kind === 'tracks') {
+      onOpenRecommendation?.(
+        {
+          platform: item.platform,
+          id: item.id,
+          name: item.name,
+          cover: item.cover,
+          recommendation: true,
+          playbackHints: item.playbackHints,
+        },
+        item.tracks ?? [],
+      );
+      return;
+    }
+    if (!item.remotePlaylistId || !window.nebulaAPI?.importPlaylistId) {
+      setRecDetailError('这张推荐歌单暂时打不开，可返回重试');
+      return;
+    }
+    void window.nebulaAPI
+      .importPlaylistId(item.platform, item.remotePlaylistId)
+      .then((res) => {
+        if (recLoadSeqRef.current !== seq) return;
+        if (!res?.ok) {
+          setRecDetailError('这张推荐歌单暂时打不开，可返回重试');
+          return;
+        }
+        const resolvedName = res.data.name || item.name;
+        const resolvedCover = res.data.cover || item.cover;
+        setSel((cur) =>
+          cur && cur.platform === item.platform && cur.id === item.id
+            ? { ...cur, name: resolvedName, cover: resolvedCover, trackCount: res.data.tracks.length }
+            : cur,
+        );
+        onOpenRecommendation?.(
+          {
+            platform: item.platform,
+            id: item.id,
+            name: resolvedName,
+            cover: resolvedCover,
+            recommendation: true,
+          },
+          res.data.tracks,
+        );
+      })
+      .catch(() => {
+        if (recLoadSeqRef.current === seq) setRecDetailError('这张推荐歌单暂时打不开，可返回重试');
+      });
   };
 
   const openMergedPlaylist = (m: MergedPlaylistSummary) => {
@@ -419,6 +496,13 @@ export const PlaylistDock = memo(function PlaylistDock({
   const shownPfs = loggedIn.filter((p) => curFilter === 'all' || p === curFilter);
   const shownLoading = loadingPfs.filter((p) => curFilter === 'all' || p === curFilter);
   const hasRows = shownPfs.some((p) => (accounts[p]?.playlists.length ?? 0) > 0) || shownLoading.length > 0;
+  const rec = useRecommendedPlaylists(
+    recommendationEnabled && !!onOpenRecommendation,
+    active === 'playlists' && nav.view === 'list',
+    shownPfs,
+    accounts,
+    recRefreshNonce,
+  );
 
   const listView = (
     <div key="list" className={`view${viewClass('list', nav)}`}>
@@ -428,22 +512,18 @@ export const PlaylistDock = memo(function PlaylistDock({
           <span className="sub">
             {totalPlaylists} 个歌单 · {loggedIn.length} 个平台
           </span>
-          <button type="button" className="btn text" onClick={onRefreshAll}>
+          <button
+            type="button"
+            className="btn text"
+            onClick={() => {
+              onRefreshAll();
+              if (recommendationEnabled) setRecRefreshNonce((n) => n + 1);
+            }}
+          >
             刷新
           </button>
         </span>
       </div>
-
-      {active === 'playlists' && nav.view === 'list' && onEnterFlow && (
-        <button className={totalPlaylists + mergedPlaylists.length + tonightPlaylists.length <= 2 ? 'flow-entry is-primary' : 'flow-entry'} type="button" onClick={() => { setActive(null); onEnterFlow(); }}>进入星流 <span aria-hidden="true">↗</span></button>
-      )}
-      {active === 'playlists' && nav.view === 'list' && onOpenRecommendation && (
-        <ConstellationShelf accounts={accounts} expandNonce={openRequest?.recommendations ? openRequest.nonce : undefined} onOpen={(meta, tracks) => {
-          onOpenRecommendation(meta, tracks);
-          setSel({ ...meta, trackCount: tracks.length });
-          go('detail');
-        }} />
-      )}
 
       {loggedIn.length > 0 && (
         <div className="chips">
@@ -594,6 +674,52 @@ export const PlaylistDock = memo(function PlaylistDock({
                 <span className="lbl">正在获取{platformMeta(p).name}的歌单…</span>
               </div>
             ))}
+          </div>
+        </>
+      )}
+
+      {recommendationEnabled && onOpenRecommendation && rec.hasSupportedPlatform && (rec.entries.length > 0 || rec.loading || rec.hasFailed) && (
+        <>
+          <div className="g-title">系统推荐歌单</div>
+          <div className="group">
+            {rec.entries.map((item) => {
+              const meta = platformMeta(item.platform);
+              const cur = isCurrent(item.platform, item.id);
+              const open = () => openRecommendedEntry(item);
+              return (
+                <div
+                  key={item.id}
+                  className={`pl-row${cur ? ' is-cur' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={open}
+                  onKeyDown={(e) => activateOnKey(e, open)}
+                >
+                  <Cover src={item.cover} className="cv" />
+                  <span className="lbl">
+                    <span className="nm">{item.name}</span>
+                    <small>
+                      {meta.logo ? <img alt="" src={meta.logo} /> : null}
+                      {item.subtitle}
+                    </small>
+                  </span>
+                  {cur ? <span className="now">当前</span> : <span className="chev"><IconChevronRight size={14} /></span>}
+                </div>
+              );
+            })}
+            {rec.loading && (
+              <div className="row pl-loading">
+                <span className="lbl">正在获取系统推荐歌单…</span>
+              </div>
+            )}
+            {!rec.loading && rec.entries.length === 0 && rec.hasFailed && (
+              <div className="row pl-loading">
+                <span className="lbl">系统推荐暂不可用</span>
+                <button type="button" className="btn text" onClick={rec.retry}>
+                  重试
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -840,7 +966,7 @@ export const PlaylistDock = memo(function PlaylistDock({
               <div className="meta">
                 {selMeta.logo ? <img alt="" src={selMeta.logo} /> : null}
                 {isTonightSel ? 'Nebula 本地歌单' : selMeta.name}
-                {sel.platform === 'applemusic' && !ready && sel.trackCount === 0
+                {(sel.platform === 'applemusic' || sel.recommendation) && !ready && sel.trackCount === 0
                   ? ''
                   : ` · ${(ready ? songs.length : liveMerged?.trackCount ?? sel.trackCount).toLocaleString('en-US')} 首`}
                 {isMergedSel && detailDedup && detailDedup > 0 ? ` · 去重 ${detailDedup} 首` : ''}
@@ -965,7 +1091,13 @@ export const PlaylistDock = memo(function PlaylistDock({
               ))}
             </div>
           ) : (
-            <p className="hint-line">{importStatus === 'error' ? importMessage || '导入失败' : '正在导入…'}</p>
+            <p className="hint-line">
+              {recDetailError
+                ? recDetailError
+                : importStatus === 'error'
+                  ? importMessage || '导入失败'
+                  : '正在导入…'}
+            </p>
           )}
         </>
       )}
@@ -1193,6 +1325,56 @@ export const PlaylistDock = memo(function PlaylistDock({
             </svg>
           ),
         },
+        ...(onToggleFlow
+          ? [
+              {
+                id: 'stage-switch',
+                label: inFlow ? '回到星云' : '进入星流',
+                dividerBefore: true,
+                className: inFlow ? 'sd-orb-stage is-in-flow' : 'sd-orb-stage',
+                onAction: onToggleFlow,
+                icon: (
+                  <span className="sd-orb-swap" aria-hidden="true">
+                    {/* 主舞台态：斜向流动的星河轨迹 + 领航四角星与伴星，点按进入星流 */}
+                    <svg
+                      className="sd-glyph-flow"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M3.6 17.8C7.4 17.2 10.5 14.4 13.5 10.6" strokeWidth={1.75} />
+                      <path d="M5.4 20.2C8.9 19.4 11.5 17.3 13.8 14.5" strokeWidth={1.25} opacity={0.5} />
+                      <path
+                        d="M17.2 3.1l.85 2.75 2.75.85-2.75.85-.85 2.75-.85-2.75-2.75-.85 2.75-.85Z"
+                        fill="currentColor"
+                        stroke="none"
+                      />
+                      <circle cx="9.8" cy="6.6" r="1.15" fill="currentColor" stroke="none" opacity={0.72} />
+                      <circle cx="19.3" cy="13.8" r="1.05" fill="currentColor" stroke="none" opacity={0.55} />
+                    </svg>
+                    {/* 星流态：中心主封面 + 错落悬浮的空间封面星群，点按回到星云 */}
+                    <svg
+                      className="sd-glyph-nebula"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="8.2" y="8.2" width="7.6" height="7.6" rx="2.1" strokeWidth={1.75} />
+                      <rect x="3.1" y="4.2" width="3.8" height="3.8" rx="1.1" strokeWidth={1.45} opacity={0.82} />
+                      <rect x="16.9" y="3.6" width="3.6" height="3.6" rx="1.05" strokeWidth={1.45} opacity={0.72} />
+                      <rect x="17.1" y="15.8" width="4" height="4" rx="1.15" strokeWidth={1.45} opacity={0.86} />
+                      <circle cx="5.2" cy="18.1" r="1.4" fill="currentColor" stroke="none" opacity={0.62} />
+                      <circle cx="12.1" cy="4.2" r="0.95" fill="currentColor" stroke="none" opacity={0.46} />
+                    </svg>
+                  </span>
+                ),
+              },
+            ]
+          : []),
       ]}
     >
       {shown === 'playlists' ? playlistsView : importView}
