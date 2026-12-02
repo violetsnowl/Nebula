@@ -83,13 +83,20 @@ export function parseYrcText(raw: string): Array<{ timeMs: number; duration: num
         for (const c of chunks) {
           const raw = (c.tx ?? '').replace(/[♪♫♬♩𝄞𝄢♭♮]/g, '');
           const text = raw.trim();
-          if (!text) continue;
+          if (!text) {
+            if (/\s/.test(raw) && words.length) words[words.length - 1]!.space = true;
+            continue;
+          }
           if (typeof c.t !== 'number' || typeof c.d !== 'number' || c.d <= 0) continue;
+          if (/^\s/.test(raw) && words.length) words[words.length - 1]!.space = true;
           offset = c.t;
           words.push({ text, startMs: obj.t + offset, duration: c.d ?? 0, space: /\s$/.test(raw) });
           if (typeof c.d === 'number') offset += c.d;
         }
-        if (words.length) out.push({ timeMs: obj.t, duration: 0, words });
+        if (words.length) {
+          words[words.length - 1]!.space = false;
+          out.push({ timeMs: obj.t, duration: 0, words });
+        }
         continue;
       } catch {
         /* fall through to text parsing */
@@ -112,15 +119,20 @@ export function parseYrcText(raw: string): Array<{ timeMs: number; duration: num
     while ((m = WORD_GROUP.exec(t)) !== null) {
       const raw = (m[4] ?? '').replace(/[♪♫♬♩𝄞𝄢♭♮]/g, '');
       const text = raw.trim();
-      if (!text) continue;
+      if (!text) {
+        if (/\s/.test(raw) && words.length) words[words.length - 1]!.space = true;
+        continue;
+      }
       const ws = Number(m[1]);
       const wd = Number(m[2]);
       // 后端已把 QRC/KRC 规范化成绝对毫秒，不做猜测式偏移
       const start = ws;
       if (!(wd > 0) || (lineStart != null && start < lineStart - 100)) continue;
+      if (/^\s/.test(raw) && words.length) words[words.length - 1]!.space = true;
       words.push({ text, startMs: start, duration: wd, space: /\s$/.test(raw) });
     }
     if (!words.length) continue;
+    words[words.length - 1]!.space = false;
     if (lineStart == null) lineStart = words[0]!.startMs;
     out.push({ timeMs: lineStart, duration: lineDur, words });
   }

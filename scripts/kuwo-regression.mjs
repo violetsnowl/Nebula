@@ -208,6 +208,29 @@ await test('#204 酷我 LRCX：[kuwo:八进制] 换算逐字时间；全是 <0,0
  assert.equal(plain.lines.length,2);assert.equal(plain.yrc,undefined);
  assert.equal(parseKuwoLyric('[ti:只有头]'),null);
 });
+await test('酷我 LRCX 英文与中英混排逐字空格还原：独立空格词块 / 前置空格 / 行首空白均不丢空格也不造空词',()=>{
+ // k=111(八进制)=73 → k1=7、k2=3：起点=(a+b)/14，时长=(a-b)/6
+ const raw=['[kuwo:111]','[offset:0]',
+  // 独立空格词块（a==b 时长为 0 及 a>b 正时长）
+  "[00:10.000]<0,0> <900,-900>Luckily<2100,2100> <2700,1500>it's<3300,3300> <4200,2400>quiet<5400,5400> <6000,4800>in<6600,6600> <6900,6300>the<7200,7200> <8700,5700>night<10500,10500> ",
+  // 空格在后一词开头（leading space）
+  '[00:15.000]<900,-900>So<2400,1200> at<3900,2100> least<5400,3600> I<6900,5100> can<8400,6600> stay<9900,8100> calm',
+  // 中英混排（独立空格词块 + 前置空格）
+  '[00:20.000]<600,-600>夜<1500,300>色<2400,1200>里<3300,3300> <4200,2400>say<5400,4200> goodnight<7200,6000> <8100,6900>to<9000,9000> <9900,8700>you',
+ ].join('\n');
+ const l=parseKuwoLyric(raw);
+ assert.deepEqual(l.lines.map(x=>x.text),[
+  "Luckily it's quiet in the night",
+  'So at least I can stay calm',
+  '夜色里 say goodnight to you',
+ ]);
+ const w=timedLines(l.yrc);
+ assert.deepEqual(w.map(x=>x.text),l.lines.map(x=>x.text),'转 YRC 后正文空格完整保留');
+ assert.deepEqual(w[0].words.map(x=>x.text),['Luckily ',"it's ",'quiet ','in ','the ','night'],'行首空白不造空词、行尾空白不残留');
+ assert.deepEqual(w[1].words.map(x=>x.text),['So ','at ','least ','I ','can ','stay ','calm'],'前置空格归并到前词末尾');
+ assert.deepEqual(w[2].words.map(x=>x.text),['夜','色','里 ','say ','goodnight ','to ','you'],'中英混排词间空格准确');
+ assert.equal(lyricCoverage(l).wordLines,3);
+});
 await test('#204 酷我歌词解码：请求参数异或 + base64；lrcx=1 时正文 zlib → base64 → 异或；格式不对返回 null',()=>{
  const url=new URL(kuwoLyricUrl('123'));
  assert.equal(url.host,'newlyric.kuwo.cn');

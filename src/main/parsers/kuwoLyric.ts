@@ -82,13 +82,19 @@ export function parseKuwoLyric(text: string): Lyric | null {
       const [a, b] = parts[i]!.slice(1, -1).split(',').map(Number) as [number, number];
       const word = parts[i + 1] ?? '';
       if (!word) continue;
+      if (!word.trim()) {
+        if (words.length && !/\s$/.test(words[words.length - 1]!.text)) words[words.length - 1]!.text += word;
+        continue;
+      }
       const startMs = timeMs + Math.max(0, Math.round((a + b) / (2 * k1)));
       // 时长 0 的字（酷我偶尔给）按 1ms 保留，不然逐字解析会丢掉这个字、正文缺字
       const duration = Math.max(1, Math.round((a - b) / (2 * k2)));
-      if (words.length && !word.trim()) { words[words.length - 1]!.text += word; continue; }
-      words.push({ text: word, startMs, duration });
+      const lead = word.match(/^\s+/)?.[0];
+      if (lead && words.length && !/\s$/.test(words[words.length - 1]!.text)) words[words.length - 1]!.text += lead;
+      words.push({ text: lead ? word.slice(lead.length) : word, startMs, duration });
     }
     if (!words.length) continue;
+    words[words.length - 1]!.text = words[words.length - 1]!.text.trimEnd();
     const end = Math.max(...words.map((w) => w.startMs + w.duration));
     timed.push({ timeMs, duration: Math.max(1, end - timeMs), text: words.map((w) => w.text).join('').trim(), words });
   }

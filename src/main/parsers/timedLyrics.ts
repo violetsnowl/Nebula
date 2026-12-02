@@ -43,9 +43,22 @@ export function timedLines(raw:string,format:'yrc'|'qrc'|'krc'='yrc'):TimedLine[
     for(const part of m[3]!.matchAll(pattern)){
       const word=format==='qrc'?part[1]!:part[3]!;
       const startMs=(format==='qrc'?+part[2]!: +part[1]!)+(format==='krc'?timeMs:0),span=format==='qrc'?+part[3]!: +part[2]!;
-      if(word.trim() && span>0 && startMs>=timeMs-100 && startMs+span<=timeMs+duration+300)words.push({text:word,startMs,duration:span});
+      // 独立空白词块（如 QQ QRC 的 ` (40240,0)` / ` (45152,10)`、酷狗 KRC 的 `<470,0,0> `、网易云 YRC 的 `(23520,30,0) `）
+      // 无论时长是否为 0，都并到前一个词的末尾保留空格，避免英文/日文逐字词间空格丢失。
+      if(!word.trim()){
+        if(word && words.length && !/\s$/.test(words[words.length-1]!.text))words[words.length-1]!.text+=word;
+        continue;
+      }
+      if(span>0 && startMs>=timeMs-100 && startMs+span<=timeMs+duration+300){
+        const lead=word.match(/^\s+/)?.[0];
+        if(lead && words.length && !/\s$/.test(words[words.length-1]!.text))words[words.length-1]!.text+=lead;
+        words.push({text:lead?word.slice(lead.length):word,startMs,duration:span});
+      }
     }
-    if(words.length)out.push({timeMs,duration,words,text:words.map(w=>w.text).join('').trim()});
+    if(words.length){
+      words[words.length-1]!.text=words[words.length-1]!.text.trimEnd();
+      out.push({timeMs,duration,words,text:words.map(w=>w.text).join('').trim()});
+    }
   }
   return out.sort((a,b)=>a.timeMs-b.timeMs);
 }

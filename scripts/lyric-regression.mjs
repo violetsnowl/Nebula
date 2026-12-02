@@ -282,8 +282,8 @@ await test('英文空格补齐保持原始长音时长',()=>{
 });
 await test('相近时间但不同正文不能挂接逐字',()=>{const r=ui.mergeWordLyrics([{timeMs:1000,text:'甲'}],'[1000,1000](1000,1000,0)乙');assert.equal(r[0].words,undefined)});
 await test('只有逐字时仍能显示原始正文',()=>{const r=ui.mergeWordLyrics([],'[1000,1000](1000,1000,0)甲');assert.equal(r[0].text,'甲')});
-await test('旧版自动歌词缓存失效，v7 不完整六小时与完整三十天',async()=>{
- for(const schema of [2,3,4,5,6]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
+await test('旧版自动歌词缓存失效，v8 不完整六小时与完整三十天',async()=>{
+ for(const schema of [2,3,4,5,6,7]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
  fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({'qq:x':{at:Date.now(),lyric:base}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);
  const cache=new b.LyricCache(temp);cache.set('qq','x',{...base,incomplete:true});cache.set('qq','full',{...base,incomplete:false});await cache.flush();
  const fresh=new b.LyricCache(temp);assert.ok(fresh.get('qq','x'));const now=Date.now;Date.now=()=>now()+7*3600000;
@@ -436,6 +436,51 @@ await test('#285 后端：本平台已有逐字（普通行早 1 秒多）时不
   const r=b.mergeWordsByLine({raw:'',lines:rows,yrc:ownY},{raw:'',lines:[],yrc:supY});
   const n=r?b.timedLines(r.lyric.yrc).length:b.timedLines(ownY).length;
   assert.equal(n,4,'yrc 里每句一份');
+});
+await test('QRC / KRC / YRC / LRCX 独立空白词块与前置空格还原：英文与中英混排不粘词',()=>{
+  const joinUnits=(line)=>model.toEngineLine(line).units.map(u=>u.t+(u.sp?' ':'')).join('');
+  // 1) QQ QRC：独立 0 时长与正时长空格词块（纯英文 + 中英混排）
+  const qrc=[
+    "[39170,3590]Thankfully(39170,1070) (40240,0)it's(40240,230) (40470,0)only(40470,610) (41080,0)in(41080,260) (41340,0)the(41340,90) (41430,0)night(41430,1330)",
+    '[44722,3180]So(44722,410) (45132,0)at(45132,20) (45152,10)least(45162,550) (45712,0)I(45712,230) (45942,0)can(45942,1240) (47182,0)be(47182,200) (47382,0)alone(47382,520)',
+    '[50000,2400]夜(50000,300)晚(50300,300) (50600,0)still(50600,500) (51100,10)feels(51110,500) (51610,0)calm(51610,790)',
+  ].join('\n');
+  const ql=b.fromTimed(qrc,'qrc');
+  assert.deepEqual(ql.lines.map(l=>l.text),[
+    "Thankfully it's only in the night",
+    'So at least I can be alone',
+    '夜晚 still feels calm',
+  ],'QRC 独立空格词块不得丢失');
+  const qUi=ui.normalizeLyricLines(ql);
+  assert.deepEqual(qUi.map(joinUnits),[
+    "Thankfully it's only in the night",
+    'So at least I can be alone',
+    '夜晚 still feels calm',
+  ],'前端逐字与引擎单位空格完整');
+  // 2) 酷狗 KRC：独立 0 时长与正时长空格词块（纯英文 + 中英混排）
+  const krc=[
+    "[13620,2020]<0,470,0>When<470,0,0> <470,230,0>it's<700,0,0> <700,410,0>snowing<1110,480,0> <1590,430,0>down",
+    '[18000,2200]<0,300,0>听<300,300,0>见<600,0,0> <600,400,0>soft<1000,50,0> <1050,500,0>rain<1550,0,0> <1550,650,0>fall',
+  ].join('\n');
+  const kl=b.fromTimed(krc,'krc');
+  assert.deepEqual(kl.lines.map(l=>l.text),["When it's snowing down",'听见 soft rain fall']);
+  assert.deepEqual(ui.normalizeLyricLines(kl).map(joinUnits),["When it's snowing down",'听见 soft rain fall']);
+  // 3) 酷我 LRCX：纯英文 + 中英混排端到端到前端逐字引擎
+  const lrcx=[
+    '[kuwo:111]',
+    "[00:39.170]<3210,-3210>Thankfully<7490,7490> <8180,6800>it's<9100,9100> <10930,7270>only<13370,13370> <14150,12590>in<15190,15190> <15460,14920>the<15820,15820> <19810,11830>night",
+    '[00:45.000]<600,-600>孤<1500,300>单<2400,2400> <3300,1500>in<4500,3300> the<6000,4800> dark',
+  ].join('\n');
+  const kwUi=ui.normalizeLyricLines(b.parseKuwoLyric(lrcx));
+  assert.deepEqual(kwUi.map(joinUnits),["Thankfully it's only in the night",'孤单 in the dark']);
+  // 4) YRC 与 JSON-Lines YRC：无 LRC 正文时，独立空格词块与前置空格在 parseYrcText / timedLines 两侧都能保留空格
+  const yrcSolo='[22800,3330](22800,270,0)I (23070,450,0)know(23520,30,0) (23550,390,0)you\'ll(23940,300,0) get';
+  assert.equal(b.timedLines(yrcSolo)[0].text,"I know you'll get");
+  const yrcUi=ui.normalizeLyricLines({lines:[],yrc:yrcSolo});
+  assert.equal(joinUnits(yrcUi[0]),"I know you'll get");
+  const jsonYrc=JSON.stringify({t:1000,c:[{tx:'Hold',t:0,d:300},{tx:' ',t:300,d:20},{tx:'on',t:320,d:300},{tx:' tight',t:620,d:400}]});
+  const jsonUi=ui.normalizeLyricLines({lines:[],yrc:jsonYrc});
+  assert.equal(joinUnits(jsonUi[0]),'Hold on tight');
 });
 console.log(`歌词回归 ${count}/${count}`);
 }finally{fs.rmSync(temp,{recursive:true,force:true})}

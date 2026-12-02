@@ -6,6 +6,23 @@
 
 ---
 
+## #371 — 2026-12-02 — 修复 QRC / KRC / YRC / LRCX 逐字歌词独立空白词块丢失导致的英文粘词
+
+- 目标：解决用户实测波点播放 Troye Sivan — *Embarrassingly* 时逐字歌词英文单词丢失空格粘连（如 `Thankfullyit'sonlyinthenight` / `SoatleastIcanbealone`）的缺陷，并一次性收敛跨格式（QQ QRC、酷狗 KRC、网易云 YRC、酷我/波点 LRCX）同类空白词块与词首前置空格边界。
+- 根因定位：
+  - 核查用户本地缓存（`bodian:656897628`）与原始接口发现：波点该曲酷我 LRCX 因首行含 `(Explicit)` 覆盖率为 `55/56`，在 `#328` 满逐字优先策略下切换至 QQ QRC（`56/56`）；而 QQ QRC、酷狗 KRC 及部分网易云 YRC 会把词间空格编码为独立的空白词块（时长常为 `0` 或小正数，如 ` (40240,0)`、`<470,0,0> `）。
+  - `src/main/parsers/timedLyrics.ts` 的 `timedLines()` 原逻辑以 `word.trim() && span > 0` 直接丢弃所有独立空白词块，导致全量本地缓存 222 首中 113 首、576 行英文/中英混排逐字粘词；前端 `parseYrcText()` 与酷我 `parseKuwoLyric()` 也存在独立空白词块、行首/行尾空白及词首前置空格（leading space）边界漏洞。
+- 改动点：
+  - **后端多格式逐字解析修复**（`src/main/parsers/timedLyrics.ts`、`src/main/parsers/kuwoLyric.ts`）：在 `span > 0` 过滤前拦截 `!word.trim()` 独立空白词块并归并到前一词末尾（不造行首空词、不重复叠加空格）；将合法词块的词首前置空白规整到前一词末尾；对每行最后一词统一 `trimEnd()`。
+  - **前端统一解析边界同步收敛**（`src/lib/lyrics.ts`）：`parseYrcText()` 的 JSON-Lines 与 `WORD_GROUP` 两条分支对纯空白词块与词首空白同步标记前一词 `space = true`，行末词强制 `space = false`（未改动冻结的 `words.ts` / `engine.ts`）。
+  - **作废旧受损缓存**（`src/main/services/lyricCache.ts`）：`CACHE_SCHEMA` 由 `7` 递增至 `8`，使已缓存的旧粘词记录在下次取词时自动刷新。
+  - **离线回归测试与文档同步**（`scripts/kuwo-regression.mjs`、`scripts/lyric-regression.mjs`、`docs/project/PLATFORM_MATRIX.md`、`docs/project/NOTES.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/CHANGE_LOG.md`）：补充酷我 LRCX 与跨格式（QRC / KRC / YRC / LRCX）英文及中英混排端到端回归测试，同步缓存 schema 校验至 `v8`。
+- 验证：
+  - `pnpm build`、`pnpm check:arch`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`（含 `kuwo-regression` 22/22、`lyric-regression` 43/43、`bodian-regression` 21/21 全绿）、`pnpm build:desktop` 全部通过。
+- 遗留与待验收：等待用户在桌面版重播波点/QQ/酷狗英文曲（如 *Embarrassingly*）确认粘词彻底消失（v8 缓存生效后自动重拉新词）。
+
+---
+
 ## #370 — 2026-12-02 — 星流开放给用户歌单，重做星流左上侧 3D 斜向透视歌词场
 
 - 目标：将星流由远及近的封面河流视图开放给用户自己的已载入歌单（使未登录网易云 / QQ / 波点三家推荐流平台的用户也能进入星流，同时与「听音空间」和播放模式保持克制清晰的分工）；停用星流中与中央封面打架的主舞台漫游歌词与底部字幕，改在左上侧呈现克制的 3D 斜向透视衬线歌词场。默认关闭实验开关时主界面零变化。

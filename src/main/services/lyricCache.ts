@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Lyric } from '../types';
 
 type RecordEntry={at:number;lyric:Lyric};
-const CACHE_SCHEMA = 7;
+const CACHE_SCHEMA = 8;
 /** 和声（#199）：新增的可选字段，宽松校验，类型不对的整条拒绝。 */
 const validBg=(b:unknown):boolean=>{
   if(b===undefined)return true;
@@ -19,7 +19,7 @@ const valid=(v:unknown):v is Lyric=>{
       (x.agent===undefined || x.agent==='v1' || x.agent==='v2' || x.agent==='both') && validBg(x.bg)) &&
     ['yrc','qrc','krc','translationRaw','romanRaw','lrc','tlyric','ytlrc','romalrc'].every(k=>(l as any)[k]===undefined || typeof (l as any)[k]==='string');
 };
-/** v7 作废旧自动路由的结果，已缓存的歌在下次取词时比较候选。不完整项 6 小时，完整项 30 天，最多 500 项。 */
+/** v8 修复 QRC / KRC / YRC 独立空白词块丢失导致英文单词粘连，旧缓存作废。不完整项 6 小时，完整项 30 天，最多 500 项。 */
 export class LyricCache {
   private data:Record<string,RecordEntry>=Object.create(null);
   private cacheFile:string;
