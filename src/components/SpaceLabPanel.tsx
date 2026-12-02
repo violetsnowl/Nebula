@@ -106,10 +106,6 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
             回到正在播放
           </button>
         </div>
-        <button type="button" className="sl-row sl-tg" aria-pressed={lab.foyer} onClick={() => setSpaceLab({ foyer: !lab.foyer })}>
-          <span>门厅</span>
-          <i aria-hidden="true" />
-        </button>
       </div>
 
       <footer className="sl-foot">

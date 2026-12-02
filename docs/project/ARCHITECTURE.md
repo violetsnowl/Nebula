@@ -54,6 +54,7 @@
 | `useSearchCluster` | 搜索 | searchMatches + 定位 handlers：卡片不动，镜头飞到命中（#139 起不再聚簇）；歌曲数据来自 App 传参（songs prop） | 不依赖 usePlaylist |
 | `useEdgePanels` | 边缘面板 | edge 状态 + 热点/防抖计时器 | 无 hook 依赖 |
 | `useStage` | 画布（最后迁移） | hoveredId / visibleIds / failedIds / likedIds + 舞台接线 | LibraryService + audioPlayer |
+| `usePlaybackShortcuts`（#377 新增，`hooks/playback/`） | 键盘快捷键 | 空格 = 播放 / 暂停（输入框、组合键、已被元素用掉的空格、门厅里不接管） | audioPlayer（service）；无 hook 依赖 |
 | `useListenMode`（2026-11 新增） | 漫游 / 聆听交接 | 只做接线：创建 ListenDirector、按设置 configure；硬阻断条件与听音空间开关由 App 分离传入并同步 notify | audioPlayer（service）；无 hook 依赖 |
 
 ## 3. 依赖图（DAG）

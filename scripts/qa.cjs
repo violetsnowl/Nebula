@@ -116,9 +116,39 @@ async function main() {
 
   // ---------- 0) 首次启动空状态（不带 demo 开关、全新存储）----------
   let emptyOk = false;
-  // 新开一个独立上下文（localStorage 全空），断言：标题可见、没有卡片、没有显示播放条 / 回到中心
+  let foyerFirstOk = false;
+  // 门厅转正（#377）：全新存储、空曲库首次启动先看到门厅（问候 + 导入音乐 / 连接音乐平台），空状态在门厅后面不露
   {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const first = await ctx.newPage();
+    first.on('pageerror', (err) => errors.push(`pageerror(first-run-foyer): ${String(err)}`));
+    await first.goto(APP_URL, { waitUntil: 'load' });
+    await first.waitForTimeout(1500);
+    const foyerFirst = await first.evaluate(() => {
+      const vis = (el) => !!el && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+      return {
+        attr: document.querySelector('.app')?.getAttribute('data-foyer') ?? null,
+        title: vis(document.querySelector('.foyer h1')),
+        buttons: Array.from(document.querySelectorAll('.foyer button')).map((b) => (b.textContent || '').trim()),
+        emptyHero: vis(document.querySelector('.empty-nebula .en-hero h2')),
+        cards: document.querySelectorAll('.music-card').length,
+        barVisible: vis(document.querySelector('.player-surface')),
+      };
+    });
+    foyerFirstOk =
+      !!foyerFirst.attr && foyerFirst.title && foyerFirst.buttons.some((t) => t.includes('导入音乐')) &&
+      foyerFirst.buttons.some((t) => t.includes('连接音乐平台')) && !foyerFirst.emptyHero && foyerFirst.cards === 0 && !foyerFirst.barVisible;
+    log('首次启动先见门厅（#377 转正）', JSON.stringify(foyerFirst));
+    await ctx.close();
+  }
+  // 门厅之后的空状态（性能脚本用的 noFoyer 跳过门厅）：标题可见、没有卡片、没有显示播放条 / 回到中心
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx.addInitScript(() => {
+      try {
+        localStorage.setItem('music-nebula.stage-space.v3', JSON.stringify({ noFoyer: true }));
+      } catch {}
+    });
     const first = await ctx.newPage();
     first.on('pageerror', (err) => errors.push(`pageerror(first-run): ${String(err)}`));
     await first.goto(APP_URL, { waitUntil: 'load' });
@@ -888,6 +918,37 @@ async function main() {
   await page.waitForFunction(() => window.__nebula.player.getState().playing);
   log('恢复播放 playing=true', 'ok');
 
+  // 10c'. 空格键（#377）：焦点停在播放键上按空格只切一次（不和按钮自己的空格激活叠加）；在输入框里打空格不切
+  const playingNow = () => page.evaluate(() => window.__nebula.player.getState().playing);
+  const sp0 = await playingNow();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(400);
+  const sp1 = await playingNow();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(400);
+  const sp2 = await playingNow();
+  await page.evaluate(() => {
+    const i = document.createElement('input');
+    i.id = 'qa-space-input';
+    document.body.appendChild(i);
+    i.focus();
+  });
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  const sp3 = await playingNow();
+  const typed = await page.evaluate(() => {
+    const i = document.getElementById('qa-space-input');
+    const v = i?.value;
+    i?.remove();
+    return v;
+  });
+  const spaceKeyOk = sp0 === true && sp1 === false && sp2 === true && sp3 === true && typed === ' ';
+  log('空格键播放 / 暂停（输入框里不切）', JSON.stringify({ sp0, sp1, sp2, sp3, typed }));
+  if (!sp3) {
+    await page.locator('.player-surface .bp-play').click();
+    await page.waitForFunction(() => window.__nebula.player.getState().playing);
+  }
+
 
   // 10c+. 进度填充逐帧亚像素推进（2026-11-16）：连续 40 帧采样填充右缘，应基本每帧都在动、出现小数像素、整体单调
   await page.waitForTimeout(600);
@@ -1604,6 +1665,42 @@ async function main() {
   }));
   const idleOk = idleStart.panel && idleInPanel.listening && idleInPanel.panelStill;
   log('设置面板里静止也进入聆听', JSON.stringify({ idleStart, idleInPanel }));
+
+  // #377：「隐藏星云卡片」「隐藏星云上的歌词」都打开时静止照样进入聆听；漫游态不出歌词，聆听时歌词层在。测完关回去
+  const hideToggle = (label) => page.locator(`.sd-panel.sd-right button[aria-label="${label}"]`).click();
+  // 这段要等一次静止交接（约 10 秒），测完把播放位置拨回来，免得后面按时间点取样的用例（穿行等）整体错后
+  const hideT0 = await page.evaluate(() => window.__nebula.player.getState().currentTime);
+  await page.locator('.sd-panel.sd-right .seg.wide button', { hasText: '外观' }).click();
+  await hideToggle('隐藏星云卡片');
+  await hideToggle('隐藏星云上的歌词');
+  await page.waitForTimeout(900);
+  const hideRoam = await page.evaluate(() => {
+    const ops = [...document.querySelectorAll('.lyrics-layer .flow-lyric')].map((el) => Number(getComputedStyle(el).opacity));
+    const cap = document.querySelector('.lyric-caption');
+    return {
+      listening: !!document.querySelector('.app[data-listen]'),
+      layer: !!document.querySelector('.lyrics-layer'),
+      maxOp: ops.length ? Math.max(...ops) : 0,
+      capO: cap ? Number(cap.style.getPropertyValue('--cap-o') || 0) : 0,
+      cardsHidden: !!document.querySelector('.stage-3d.is-cards-hidden'),
+    };
+  });
+  await page.waitForFunction(() => !!document.querySelector('.app[data-listen]'), null, { timeout: 9000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const hideListen = await page.evaluate(() => {
+    const ops = [...document.querySelectorAll('.lyrics-layer .flow-lyric')].map((el) => Number(getComputedStyle(el).opacity));
+    return { listening: !!document.querySelector('.app[data-listen]'), maxOp: ops.length ? Math.max(...ops) : 0 };
+  });
+  await hideToggle('隐藏星云卡片');
+  await hideToggle('隐藏星云上的歌词');
+  await page.locator('.sd-panel.sd-right .seg.wide button', { hasText: '聆听' }).click();
+  await page.evaluate((t) => window.__nebula.player.seek(t), hideT0);
+  const hideOk =
+    !hideRoam.listening && hideRoam.layer && hideRoam.cardsHidden && hideRoam.maxOp < 0.05 && hideRoam.capO < 0.05 &&
+    hideListen.listening && hideListen.maxOp > 0.5;
+  log('隐藏卡片 + 隐藏歌词时仍能进入聆听（漫游态不出歌词）', JSON.stringify({ hideRoam, hideListen }));
+  // 回到聆听态，后面的段落用例要在聆听中测
+  await page.waitForFunction(() => !!document.querySelector('.app[data-listen]'), null, { timeout: 9000 }).catch(() => {});
 
   // 漫游歌词升级（样张 M，fe/next）：聆听中段落引擎在写星云的压暗倍数，字的光在；舞台实验室里关掉后回到旧样子
   await page.waitForTimeout(500);
@@ -2595,14 +2692,14 @@ async function main() {
     });
     recoCheck('A2', '左 Dock 第 3 颗为星流小球（进入星流）', a2.stage === 1 && a2.idx === 2 && a2.label === '进入星流', a2);
 
-    // A3 实验室面板：没有「推荐流」开关，「门厅」开关仍在
+    // A3 实验室面板：没有「推荐流」「门厅」开关（两者都已转正，#375 / #377）
     await rp.keyboard.press('Control+Shift+KeyM');
     const labOpened = await rp.waitForSelector('.space-lab', { state: 'visible', timeout: 3000 }).then(() => true).catch(() => false);
     const a3 = await rp.evaluate(() => {
       const rows = [...document.querySelectorAll('.space-lab .sl-tg')].map((b) => (b.textContent || '').trim());
       return { rows, reco: rows.some((t) => t === '推荐流' || /推荐流/.test(t)), foyer: rows.some((t) => /门厅/.test(t)) };
     });
-    recoCheck('A3', '实验室无「推荐流」开关、「门厅」仍在', labOpened && !a3.reco && a3.foyer, { labOpened, ...a3 });
+    recoCheck('A3', '实验室无「推荐流」「门厅」开关', labOpened && !a3.reco && !a3.foyer, { labOpened, ...a3 });
     await rp.keyboard.press('Control+Shift+KeyM');
     await rp.waitForSelector('.space-lab', { state: 'detached', timeout: 3000 }).catch(() => {});
     await rp.waitForTimeout(300);
@@ -2752,6 +2849,7 @@ async function main() {
     !qualityState.quality ||
     !qualityState.switched ||
     !emptyOk ||
+    !foyerFirstOk ||
     !edgeHideOk ||
     !panelStays ||
     !shuffleOk ||
@@ -2773,6 +2871,8 @@ async function main() {
     !pinOk ||
     !capHazeOk ||
     !idleOk ||
+    !hideOk ||
+    !spaceKeyOk ||
     !setOk ||
     !progSmoothOk ||
     !barLayoutOk ||
@@ -2820,6 +2920,7 @@ async function main() {
     roman: !romanOk,
     lyricVersions: !lyricVerOk,
     firstRunEmpty: !emptyOk,
+    firstRunFoyer: !foyerFirstOk,
     edgeHide: !edgeHideOk,
     panelStays: !panelStays,
     shuffle: !shuffleOk,
@@ -2841,6 +2942,8 @@ async function main() {
     listenPin: !pinOk,
     captionHaze: !capHazeOk,
     idleInPanel: !idleOk,
+    hideStillListens: !hideOk,
+    spaceKey: !spaceKeyOk,
     settingsLayout: !setOk,
     progressSmooth: !progSmoothOk,
     barLayout: !barLayoutOk,

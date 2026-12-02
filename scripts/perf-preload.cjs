@@ -8,7 +8,7 @@ contextBridge.executeInMainWorld({ args: [config.renderer], func: (settings) => 
     try { return JSON.parse(localStorage.getItem(`music-nebula.${key}`)) || {}; }
     catch { return {}; }
   };
-  const lab = { ...read('stage-space.v3'), layout: 'chroma', stageMode: settings.stageMode, foyer: settings.foyer, open: false };
+  const lab = { ...read('stage-space.v3'), layout: 'chroma', stageMode: settings.stageMode, noFoyer: !settings.foyer, open: false };
   set('stage-space.v3', lab);
   set('bg', { type: 'cover' });
   set('lyric-settings', { ...read('lyric-settings'), listenHandoff: settings.handoff, listenDelay: 3,

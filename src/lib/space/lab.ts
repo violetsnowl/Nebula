@@ -26,7 +26,8 @@ export interface SpaceLab {
   lyricShape: boolean;
   /** 聆听时的舞台（样张 M）：漫游歌词（默认）/ 版面 / 穿行。正式入口在「设置 › 聆听」，实验室保留快捷切换。 */
   stageMode: StageMode;
-  foyer: boolean;
+  /** 门厅已于 #377 转正、默认开启，没有界面开关；仅性能脚本用它测「无门厅」的冷启动（旧键 foyer 不再读取）。 */
+  noFoyer: boolean;
   /** 开发者面板是否打开（不持久化）。 */
   open: boolean;
 }
@@ -35,7 +36,7 @@ export interface SpaceLab {
 // 都不带过来，新星云从默认的「按颜色」开始（#137）。v3 里若还存着旧卡片墙的 classic 标记，读取时直接忽略
 const KEY = 'music-nebula.stage-space.v3';
 const LAYOUTS: StageLayout[] = ['cluster', 'chroma', 'random'];
-const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', foyer: false, open: false };
+const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', noFoyer: false, open: false };
 
 function withMode(s: Omit<SpaceLab, 'mode'>): SpaceLab {
   return { ...s, mode: s.layout };
@@ -53,7 +54,7 @@ function load(): SpaceLab {
       tint: typeof v.tint === 'boolean' ? v.tint : DEFAULTS.tint,
       lyricShape: typeof v.lyricShape === 'boolean' ? v.lyricShape : DEFAULTS.lyricShape,
       stageMode: STAGE_MODES.includes(v.stageMode as StageMode) ? (v.stageMode as StageMode) : DEFAULTS.stageMode,
-      foyer: v.foyer === true,
+      noFoyer: v.noFoyer === true,
       open: false,
     });
   } catch {
@@ -91,7 +92,7 @@ export function useSpaceLab(): SpaceLab {
   return useSyncExternalStore(subscribe, getSpaceLab, getSpaceLab);
 }
 
-const getFoyerEnabled = () => state.foyer;
+const getFoyerEnabled = () => !state.noFoyer;
 
 export function useFoyerEnabled(): boolean {
   return useSyncExternalStore(subscribe, getFoyerEnabled, getFoyerEnabled);

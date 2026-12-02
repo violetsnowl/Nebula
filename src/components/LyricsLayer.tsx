@@ -205,7 +205,10 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   const playing = playState.playing;
   const lsOpenRef = useRef(lsOpen);
   lsOpenRef.current = lsOpen;
-  const { lyricSettings: settings } = useInterfaceSettingsContext();
+  const { lyricSettings: settings, uiHideLyrics } = useInterfaceSettingsContext();
+  // 隐藏星云上的歌词：漫游态既不留氛围句也不出字幕，只在聆听时露面
+  const hideRoamRef = useRef(uiHideLyrics);
+  hideRoamRef.current = uiHideLyrics;
   const listen = useListenSettings();
   const containerRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
@@ -283,7 +286,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}`;
   const relayoutKeyRef = useRef(relayoutKey);
   // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息
-  const introVisible = !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
+  const introVisible = !uiHideLyrics && !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
 
   // 稳态 k=1 下切歌新挂载 .lyrics-intro 时同步当前 --lk，避免按 initial-value: 0 闪显
   useLayoutEffect(() => {
@@ -817,8 +820,9 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       // 非常驻聆听下点开听音空间时 listenBus.k 可能在同帧已被瞬间置 0，起飞首帧沿用上一帧透明度避免漏飞候选句
       const k = lsNow && !lsPrev && enabled ? Math.max(liveK, lastK) : liveK;
       const roam = roamRef.current;
-      const ambient = enabled && roam !== 'caption';
-      const captionOn = enabled && roam !== 'ambient';
+      const hideRoam = hideRoamRef.current;
+      const ambient = enabled && !hideRoam && roam !== 'caption';
+      const captionOn = enabled && !hideRoam && roam !== 'ambient';
 
       // 三身份：current / next / nextNext（跳过不可用行）
       const cur = usableCurrent(lines, t);

@@ -47,6 +47,7 @@ import { useLyrics } from './hooks/lyrics/useLyrics';
 import { useBackground } from './hooks/background/useBackground';
 import { useInterfaceSettings } from './hooks/interfaceSettings/useInterfaceSettings';
 import { usePlayback } from './hooks/playback/PlaybackContext';
+import { usePlaybackShortcuts } from './hooks/playback/usePlaybackShortcuts';
 import { InterfaceSettingsProvider } from './hooks/interfaceSettings/InterfaceSettingsContext';
 import { VisualAtmosphereProvider } from './hooks/background/VisualAtmosphereContext';
 import { useEdgePanels } from './hooks/edgePanels/useEdgePanels';
@@ -327,7 +328,8 @@ export default function App() {
   const appRef = useRef<HTMLElement>(null);
   const listenConfig = useMemo(
     () => ({
-      enabled: lyricSettings.listenHandoff && !uiHideCards && !uiHideLyrics,
+      // 「隐藏星云卡片 / 星云上的歌词」只管漫游态的画面，不再关掉聆听（2026-12-02 用户报 bug）
+      enabled: lyricSettings.listenHandoff,
       delayMs: lyricSettings.listenDelay * 1000,
       style: lyricSettings.listenStyle,
       dimBar: lyricSettings.listenDimBar,
@@ -335,14 +337,18 @@ export default function App() {
       lyricsUnder: lyricSettings.layerMode === 'under',
       layout: lyricSettings.lyricLayout,
     }),
-    [lyricSettings, uiHideCards, uiHideLyrics],
+    [lyricSettings],
   );
+  // 隐藏星云上的歌词：漫游态不出歌词（LyricsLayer 关掉氛围句与字幕），聆听时歌词照常接管；
+  // 聆听关掉时没有「聆听态」，整层不挂
+  const lyricStagesOn = (!uiHideLyrics || lyricSettings.listenHandoff) && !flow.view;
   // 硬阻断：右键菜单、覆盖全局的弹层（信息弹窗、壁纸、登录）、导入中；听音空间单独传入，常驻聆听下底层舞台保持 k=1 原地待命。
   // 指针静止在卡片上也能进入聆听（2026-11-14 用户确认，NEBULA_UI_SYSTEM §7.1）：悬停不再阻断；
   // 聆听中悬停态由 CSS 压回普通态（.app[data-lk] .music-card.is-hovered），一动鼠标自然恢复。
   // 侧栏 / 设置 / 顶部搜索面板开着、鼠标不动也算静止（#125，用户确认）；在搜索框里打字由引擎的输入框判断挡住
   const listenBlocked = !!contextMenu || !!infoModal || wallpaperOpen || loginSheetOpen || importing;
   const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view || showFoyer, nowPlayingOpen);
+  usePlaybackShortcuts();
 
   /** 全网搜索点播：仅播放该曲，不影响当前队列；播完自动接回歌单（playTransient）。 */
   const handlePlayNetworkSong = useCallback((track: Track) => {
@@ -661,7 +667,7 @@ export default function App() {
         hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
         selectChannel={flow.selectChannel} close={flow.leave} move={flow.move} />}
 
-      {!uiHideLyrics && !flow.view && (
+      {lyricStagesOn && (
         <LyricsLayer
           lines={lyricLines}
           frameBus={frameBusRef.current}
@@ -676,7 +682,7 @@ export default function App() {
         />
       )}
       {/* 版面（样张 M）：舞台实验室选「版面」时，聆听中取代漫游歌词 */}
-      {!uiHideLyrics && !flow.view && (
+      {lyricStagesOn && (
         <LyricPage
           lines={lyricLines}
           loading={lyricLoading}
@@ -686,7 +692,7 @@ export default function App() {
         />
       )}
       {/* 穿行（初版）：舞台实验室选「穿行」时，聆听中取代星云与漫游歌词 */}
-      {!uiHideLyrics && !flow.view && (
+      {lyricStagesOn && (
         <TravelStage
           lines={lyricLines}
           loading={lyricLoading}
