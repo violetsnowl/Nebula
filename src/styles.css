@@ -64,6 +64,18 @@ body {
 @property --acc-l { syntax: '<color>'; inherits: false; initial-value: rgb(201 207 219); }
 /* 玻璃加深系数同理：玻璃面读 --tint-l 并过渡 0.8s；给玻璃面另写 transition 时要带上它 */
 @property --tint-l { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+/* 聆听场景取色跟本曲（NEBULA_UI_SYSTEM §4.3，#376）：根节点的 --ly-a / --acc / --e1… 按「当前背景媒体」取色，
+   用壁纸 / 自定义图片时就是壁纸色；听音空间、版面、穿行、星流的主角是这首歌，场景内一律改读按当前封面算的
+   --cover-*（lib/environment.ts applyCoverStats）。环境光模式下两组同值。主舞台、漫游歌词、播放条不受影响。 */
+.ls-root, .lyric-page, .travel-stage, .flow-stage {
+  --ly-a: var(--cover-ly-a, rgb(238 240 244));
+  --ly-b: var(--cover-ly-b, rgb(238 240 244));
+  --acc: var(--cover-acc);
+  --e1: var(--cover-e1);
+  --e2: var(--cover-e2);
+  --ebase: var(--cover-ebase);
+}
 /* 漫游 / 聆听交接逐帧变量：只由实际读取它们的几个容器节点消费，禁止向 140 张卡片子树继承 */
 @property --lk { syntax: '<number>'; inherits: false; initial-value: 0; }
 @property --lo { syntax: '<number>'; inherits: false; initial-value: 1; }

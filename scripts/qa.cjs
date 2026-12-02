@@ -2658,6 +2658,36 @@ async function main() {
       log('推荐流转正 A5b 星流歌词层 --lc-a', 'SKIP（.flow-lyrics-stage 未渲染）');
     }
 
+    // A7（#376）听音空间 / 版面 / 穿行的根节点同样改读本曲那组颜色；.app（主舞台）仍是壁纸色
+    const a7 = await rp.evaluate(() => {
+      const root = document.documentElement;
+      const pairs = { '--ly-a': '--cover-ly-a', '--acc': '--cover-acc', '--e1': '--cover-e1', '--e2': '--cover-e2', '--ebase': '--cover-ebase' };
+      for (const [env, cover] of Object.entries(pairs)) {
+        root.style.setProperty(env, 'rgb(200 120 40)');
+        root.style.setProperty(cover, 'rgb(40 120 200)');
+      }
+      const app = document.querySelector('.app');
+      const out = {};
+      for (const cls of ['ls-root', 'lyric-page', 'travel-stage']) {
+        const el = document.createElement('div');
+        el.className = cls;
+        el.style.display = 'none';
+        app.appendChild(el);
+        const cs = getComputedStyle(el);
+        out[cls] = Object.keys(pairs).map((k) => cs.getPropertyValue(k));
+        el.remove();
+      }
+      out.app = Object.keys(pairs).map((k) => getComputedStyle(app).getPropertyValue(k));
+      return out;
+    });
+    const allAre = (list, c) => Array.isArray(list) && list.every((v) => normColor(v) === c);
+    recoCheck(
+      'A7',
+      '听音空间 / 版面 / 穿行根节点取封面色，.app 仍是壁纸色',
+      allAre(a7['ls-root'], blue) && allAre(a7['lyric-page'], blue) && allAre(a7['travel-stage'], blue) && allAre(a7.app, orange),
+      a7,
+    );
+
     // A6 再点小球（回到星云）退回主舞台
     await openLeftDock();
     const a6Label = await rp.locator('.sd-rail.sd-left .sd-orb-stage').getAttribute('aria-label');

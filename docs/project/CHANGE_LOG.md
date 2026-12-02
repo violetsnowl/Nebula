@@ -6,6 +6,21 @@
 
 ---
 
+## #376 — 2026-12-02 — 聆听场景（听音空间 / 版面 / 穿行 / 星流）取色统一跟本曲
+
+- 目标：用户确认规则「颜色跟着眼前的主角走」——主舞台跟背景（含壁纸），聆听场景的主角是这首歌，场景内取色跟本曲；自定义背景不带进这些场景、也不加场景角落开关。起因是壁纸背景下听音空间出现蓝封面配棕橙歌词（歌词色、身后「封面光」`.ls-light`、版面纸面与印色都读了壁纸取色）。
+- 改动点：
+  - `src/lib/environment.ts`：`applyCoverStats` 在 #375 的基础上再写 `--cover-e1` / `--cover-e2` / `--cover-ebase`。
+  - `src/styles.css`：新增聆听场景统一规则 `.ls-root, .lyric-page, .travel-stage, .flow-stage`，把 `--ly-a` / `--ly-b` / `--acc` / `--e1` / `--e2` / `--ebase` 改指 `--cover-*`；`recommendation.css` 里 #375 的星流单独规则并入这里。一镜到底替身复制的是计算后的颜色，跟着生效。
+  - `src/components/lyric-page/bold-e.ts`：「错版套印」的 `plateColors` 与换色检测原来直接读根节点 `--acc` / `--e2`，改读 `--cover-acc` / `--cover-e2`。
+  - 冻结规格 `docs/design/NEBULA_UI_SYSTEM.md`（用户确认）：§4.3「自定义图片 / Wallpaper」一行注明只管主舞台、聆听场景跟本曲、自定义背景不带进聆听场景；歌词主色条目补 `--cover-*` 与场景根节点。
+  - `scripts/qa.cjs` 新增 A7：模拟壁纸色时 `.ls-root` / `.lyric-page` / `.travel-stage` 的五个颜色变量都解析为封面色，`.app` 仍是壁纸色。
+  - 文档：`NOTES.md`、`RECOMMEND_FLOW.md`、`CONTEXT_SNAPSHOT.md`、`USER_PROFILE.md`（稳定审美偏好）。
+- 验证：`pnpm build`、`pnpm qa`（含 `check:arch`，B1、A1–A7 全 PASS，控制台 0 错误）全绿。只验证了变量解析，壁纸背景下的实际观感未在桌面端看过。
+- 遗留：待用户桌面验收——壁纸 / 自定义图片背景下开听音空间、版面（含套印、色场页）、穿行，歌词与身后光应是封面色，壁纸只剩压暗底纹；环境光背景下应与之前完全一样。
+
+---
+
 ## #375 — 2026-12-02 — 推荐流转正移出舞台实验室，星流歌词与强调色改跟本曲
 
 - 目标：用户拍板推荐流（系统推荐歌单 + 星流）转正，不再挂在 `Ctrl+Shift+M` 舞台实验室；修掉用户发现的问题——背景用壁纸 / 自定义图片时，星流歌词沿用了背景取色，可星流用本曲色场盖住了背景，看不见那张壁纸。

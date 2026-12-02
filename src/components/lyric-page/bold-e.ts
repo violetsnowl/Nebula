@@ -141,15 +141,18 @@ function floorOklch(B: [number, number, number], A: [number, number, number]): [
   return out;
 }
 
-/** 印色 B：墨色减去 A，再掺一半封面副色、略提亮（规格：(墨 − A) × .62 + 副色 × .42 + 20）。两版叠在一起接近墨色。 */
+/**
+ * 印色 B：墨色减去 A，再掺一半封面副色、略提亮（规格：(墨 − A) × .62 + 副色 × .42 + 20）。两版叠在一起接近墨色。
+ * 读按当前封面算的 --cover-acc / --cover-e2（#376：版面取色跟本曲，壁纸背景下根节点 --acc / --e2 是壁纸色）。
+ */
 function plateColors(): { a: string; b: string } {
   const st = document.documentElement.style;
   const rgb = (v: string, d: [number, number, number]): [number, number, number] => {
     const n = (v.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
     return n.length === 3 ? [n[0]!, n[1]!, n[2]!] : d;
   };
-  const acc = rgb(st.getPropertyValue('--acc'), [201, 207, 219]);
-  const c2 = rgb(st.getPropertyValue('--e2'), [92, 96, 104]);
+  const acc = rgb(st.getPropertyValue('--cover-acc'), [201, 207, 219]);
+  const c2 = rgb(st.getPropertyValue('--cover-e2'), [92, 96, 104]);
   const [h, s] = rgbToHsl(...acc);
   const A = hslToRgb(h, s, 0.6);
   const ink = A.map((v) => v + (255 - v) * 0.72);
@@ -504,10 +507,10 @@ export const register: Tpl = {
       s.querySelectorAll<HTMLElement>('.u').forEach((u) => u.classList.add('lp-pc'));
     }
     // 封面换了（取色有 1.4s 过渡，建页时可能还是上一首的颜色）：印色跟着更新
-    let accSeen = document.documentElement.style.getPropertyValue('--acc') + document.documentElement.style.getPropertyValue('--e2');
+    let accSeen = document.documentElement.style.getPropertyValue('--cover-acc') + document.documentElement.style.getPropertyValue('--cover-e2');
     const hooks: PageHooks = {
       frame: () => {
-        const now = document.documentElement.style.getPropertyValue('--acc') + document.documentElement.style.getPropertyValue('--e2');
+        const now = document.documentElement.style.getPropertyValue('--cover-acc') + document.documentElement.style.getPropertyValue('--cover-e2');
         if (now === accSeen) return;
         accSeen = now;
         const k = plateColors();

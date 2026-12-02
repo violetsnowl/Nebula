@@ -7,10 +7,7 @@
   --flow-size: clamp(136px, min(34vw, 43vh), 430px);
   --flow-center: 43%;
   color: var(--fg); overflow: hidden; outline: none;
-  /* 星流用本曲色场盖住主舞台背景：壁纸 / 自定义图片在这里看不见，歌词与强调色改跟正在放的这首（#375，见 lib/environment.ts applyCoverStats） */
-  --ly-a: var(--cover-ly-a, rgb(238 240 244));
-  --ly-b: var(--cover-ly-b, rgb(238 240 244));
-  --acc: var(--cover-acc);
+  /* 取色跟本曲（--ly-a / --acc 等改指 --cover-*）：#375 起，#376 并入 styles.css 的聆听场景统一规则 */
 }
 .flow-atmosphere { position: absolute; inset: 0; pointer-events: none; --flow-default-dusk: rgb(9 13 27); }
 .flow-fog {
