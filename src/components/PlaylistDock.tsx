@@ -16,7 +16,6 @@ import {
   useRecommendedPlaylists,
   type RecommendedPlaylistEntry,
 } from '../hooks/recommendation/useRecommendedPlaylists';
-import { tonightPlatform, type TonightPlaylist } from '../hooks/recommendation/useTonightPlaylists';
 import './dock/left-panel.css';
 
 interface MergeCallbackResult {
@@ -64,8 +63,6 @@ interface PlaylistDockProps {
   onOpenRecommendation?: (meta: PlaylistMeta, tracks: DesktopTrack[]) => void;
   inFlow?: boolean;
   onToggleFlow?: () => void;
-  tonightPlaylists?: TonightPlaylist[];
-  onRemoveTonight?: (id: string) => boolean;
 }
 
 export type PanelId = 'playlists' | 'import';
@@ -258,8 +255,6 @@ export const PlaylistDock = memo(function PlaylistDock({
   onOpenRecommendation,
   inFlow = false,
   onToggleFlow,
-  tonightPlaylists = [],
-  onRemoveTonight,
 }: PlaylistDockProps) {
   const [active, setActive] = useState<PanelId | null>(null);
   const lastRef = useRef<PanelId>('playlists');
@@ -299,7 +294,6 @@ export const PlaylistDock = memo(function PlaylistDock({
   const [mergeDraftName, setMergeDraftName] = useState('');
   const [mergePicked, setMergePicked] = useState<MergeSourceRef[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [localDeleteFailed, setLocalDeleteFailed] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [recRefreshNonce, setRecRefreshNonce] = useState(0);
   const [recDetailError, setRecDetailError] = useState('');
@@ -575,29 +569,6 @@ export const PlaylistDock = memo(function PlaylistDock({
         </div>
       )}
 
-      {curFilter === 'all' && tonightPlaylists.length > 0 && onOpenRecommendation && <>
-        <div className="g-title">本地歌单</div>
-        <div className="group">
-          {tonightPlaylists.map(list => {
-            const cover = list.tracks.find(track => track.cover)?.cover ?? '';
-            const open = () => {
-              const meta = { id: list.id, name: list.name, cover, platform: tonightPlatform };
-              if (!isCurrent(tonightPlatform, list.id)) onOpenRecommendation(meta, list.tracks);
-              setConfirmDeleteId(null);
-              setLocalDeleteFailed(false);
-              setSel({ ...meta, trackCount: list.tracks.length });
-              go('detail');
-            };
-            const current = isCurrent(tonightPlatform, list.id);
-            return <div key={list.id} className={`pl-row${current ? ' is-cur' : ''}`} role="button" tabIndex={0}
-              onClick={open} onKeyDown={event => activateOnKey(event, open)}>
-              <CollageCover src={cover} className="cv" />
-              <span className="lbl"><span className="nm">{list.name}</span><small>{list.tracks.length} 首</small></span>
-              {current ? <span className="now">当前</span> : <span className="chev"><IconChevronRight size={14} /></span>}
-            </div>;
-          })}
-        </div>
-      </>}
       {curFilter === 'all' && mergedPlaylists.length > 0 && (
         <>
           <div className="g-title">整合歌单</div>
@@ -757,7 +728,6 @@ export const PlaylistDock = memo(function PlaylistDock({
   const ready = !!sel && isCurrent(sel.platform, sel.id);
   const selMeta = sel ? platformMeta(sel.platform) : null;
   const isMergedSel = sel?.platform === 'merged';
-  const isTonightSel = sel?.platform === tonightPlatform;
   const liveMerged = isMergedSel ? mergedPlaylists.find((m) => m.id === sel.id) : undefined;
   const detailCover = (ready && currentPlaylist?.cover) || liveMerged?.covers[0] || sel?.cover;
   const detailCovers = liveMerged?.covers ?? (ready ? currentPlaylist?.covers : undefined) ?? sel?.covers;
@@ -965,7 +935,7 @@ export const PlaylistDock = memo(function PlaylistDock({
               <h3 title={liveMerged?.name ?? sel.name}>{liveMerged?.name ?? sel.name}</h3>
               <div className="meta">
                 {selMeta.logo ? <img alt="" src={selMeta.logo} /> : null}
-                {isTonightSel ? 'Nebula 本地歌单' : selMeta.name}
+                {selMeta.name}
                 {(sel.platform === 'applemusic' || sel.recommendation) && !ready && sel.trackCount === 0
                   ? ''
                   : ` · ${(ready ? songs.length : liveMerged?.trackCount ?? sel.trackCount).toLocaleString('en-US')} 首`}
@@ -982,13 +952,6 @@ export const PlaylistDock = memo(function PlaylistDock({
             >
               播放全部
             </button>
-            {isTonightSel && onRemoveTonight && <button className="btn sec" type="button" onClick={() => {
-              if (confirmDeleteId !== sel.id) { setConfirmDeleteId(sel.id); return; }
-              if (!onRemoveTonight(sel.id)) { setLocalDeleteFailed(true); return; }
-              setConfirmDeleteId(null);
-              if (ready) onClearCurrentPlaylist?.();
-              go('list');
-            }}>{confirmDeleteId === sel.id ? '确认删除' : '删除本地歌单'}</button>}
             {isMergedSel && onRefreshMerged && (
               <button
                 type="button"
@@ -1057,8 +1020,7 @@ export const PlaylistDock = memo(function PlaylistDock({
               </div>
             );
           })()}
-          {isTonightSel && localDeleteFailed && <p className="hint-line" role="status">暂时无法删除这张本地歌单。</p>}
-          {!sel.recommendation && !isMergedSel && !isTonightSel && ready && songs.length > 0 && songs.length < 80 && canMerge && (
+          {!sel.recommendation && !isMergedSel && ready && songs.length > 0 && songs.length < 80 && canMerge && (
             <div className="hint-inline">
               <span>曲库偏小，可整合多个歌单丰富星云与穿行</span>
               <button

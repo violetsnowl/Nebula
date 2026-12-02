@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useVisualAtmosphere } from '../../hooks/background/VisualAtmosphereContext';
 import { flowLabels, flowSourcePlatform, type RecommendationFlowView } from '../../hooks/recommendation/useRecommendationFlow';
-import type { TonightDraftItem } from '../../hooks/recommendation/useTonightPlaylists';
 import type { AccountState } from '../../lib/accounts';
-import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { platformMeta } from '../platforms';
-import { TonightConstellation } from './TonightConstellation';
 import { FlowAtmosphere } from './FlowAtmosphere';
 import { FlowRiver } from './FlowRiver';
 import './recommendation.css';
@@ -19,13 +16,9 @@ type Props = {
   blocked: boolean;
   failed: boolean;
   sharedAtmosphere?: boolean;
-  tonightDraft: TonightDraftItem[];
-  setTonightDraft: Dispatch<SetStateAction<TonightDraftItem[]>>;
-  tonightSavedFingerprint: string;
   move: (step: -1 | 1) => void;
   open: (source: FlowSource, restart?: boolean) => void;
   close: () => void;
-  saveTonight: (draft: DesktopTrack[]) => boolean;
 };
 
 const sources = Object.keys(flowLabels) as FlowSource[];
@@ -39,7 +32,7 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
     if (state.endReason === 'empty') return '这一路的推荐已听完。';
     if (state.endReason === 'duplicate') return '没有未出现过的歌，星流已停。';
     if (state.endReason === 'upstream') return '来源未能继续提供推荐，星流已停。';
-    if (state.retryAt) return '来源暂缓供给，稍后可手动接续。';
+    if (state.retryAt) return '来源暂缓供给，稍后可重试。';
     if (state.status === 'unavailable') return '暂时取不到推荐，星流已停。';
     if (state.status === 'empty') return '暂时没有新推荐。';
   }
@@ -54,13 +47,9 @@ export function RecommendationStage({
   blocked,
   failed,
   sharedAtmosphere,
-  tonightDraft,
-  setTonightDraft,
-  tonightSavedFingerprint,
   move,
   open,
   close,
-  saveTonight,
 }: Props) {
   const stage = useRef<HTMLElement>(null);
   const sourceMenuRef = useRef<HTMLDivElement>(null);
@@ -69,8 +58,10 @@ export function RecommendationStage({
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.entries[view.cursor]?.track;
   const status = statusLine(view, failed);
+  const loading = view.alert === 'opening' || view.state?.status === 'loading';
+  const needsLogin = view.alert === 'login';
   const hasNext = view.entries.length > view.cursor + 1 || !!view.state?.queue.length;
-  const restart = !hasNext && view.alert !== 'opening' && view.state?.status !== 'loading' && (view.source === 'bodian-recommend' || !view.state);
+  const restart = !hasNext && !loading && !needsLogin && (view.source === 'bodian-recommend' || !view.state);
 
   useEffect(() => {
     const change = () => setVisible(document.visibilityState === 'visible');
@@ -153,15 +144,6 @@ export function RecommendationStage({
       data-rest={!playing || !visible ? '' : undefined} data-direction={view.direction}>
       {!hidden && visible && !sharedAtmosphere && <FlowAtmosphere cover={current?.cover ?? ''} revealWallpaper={!isCoverBackground} paused={!playing} />}
       {!hidden && visible && current && <FlowRiver key={view.state?.id ?? view.source} view={view} active={playing} />}
-      {current && <div className="flow-cover-hit" aria-hidden="true" />}
-      <TonightConstellation
-        current={current}
-        active={!hidden && !blocked}
-        tracks={tonightDraft}
-        setTracks={setTonightDraft}
-        savedFingerprint={tonightSavedFingerprint}
-        save={saveTonight}
-      />
       <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>
       <div className="flow-current" aria-live="polite">
         <h2>{current?.title ?? '星流'}</h2>
@@ -220,10 +202,15 @@ export function RecommendationStage({
               </div>
             )}
           </div>
-          <button type="button" aria-label="星流下一首" onClick={() => move(1)} disabled={!view.state || restart}>↓</button>
+          <button type="button" aria-label="星流下一首" onClick={() => move(1)} disabled={!view.state || loading || restart}>↓</button>
         </div>
-        {status && !hasNext && (restart ? <button className="flow-retry" type="button" onClick={() => open(view.source, true)}>重新打开星流</button>
-          : view.state?.status !== 'loading' && <button className="flow-retry" type="button" onClick={() => move(1)}>接续星流</button>)}
+        {status && !hasNext && !loading && !needsLogin && (
+          restart ? (
+            <button className="flow-retry" type="button" onClick={() => open(view.source, true)}>重新打开星流</button>
+          ) : (
+            <button className="flow-retry" type="button" onClick={() => move(1)}>重试</button>
+          )
+        )}
       </footer>
     </section>
   );

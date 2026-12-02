@@ -6,6 +6,20 @@
 
 ---
 
+## #369 — 2026-12-02 — 移除「今夜星座」与本地歌单，修复星流切源加载中误出「接续星流」
+
+- 目标：按用户验收决定移除偏离产品定位且视觉冗余的「今夜星座」小部件及其衍生的「本地歌单」入口；修复星流切换来源加载中误渲染重试按钮的缺陷并精简重试文案。默认关闭实验开关时主界面零变化。
+- 改动点：
+  - **移除「今夜星座」与「本地歌单」**：删除 `src/components/recommendation/TonightConstellation.tsx` 与 `src/hooks/recommendation/useTonightPlaylists.ts`；清理 `src/App.tsx`、`src/components/PlaylistDock.tsx`、`src/components/recommendation/RecommendationStage.tsx` 与 `src/components/recommendation/recommendation.css` 中的相关接线、双击留星热区（`.flow-cover-hit`）与样式，星流右上角回归纯留白。
+  - **修复星流切换来源加载中误出「接续星流」**：`src/components/recommendation/RecommendationStage.tsx` 显式区分 `loading = view.alert === 'opening' || view.state?.status === 'loading'` 与 `needsLogin = view.alert === 'login'`，在连接加载中与未登录态彻底隐藏底部重试按钮（并同步禁用下一首键）；真实断供需要手动重拉时，将按钮文案由「接续星流」改为直白的「重试」。
+  - **文档同步**：更新 `docs/project/RECOMMEND_FLOW.md`、`docs/meta/CONTEXT_SNAPSHOT.md` 与 `docs/project/CHANGE_LOG.md`。
+- 验证：
+  - `pnpm build`、`pnpm check:arch`、`pnpm build:desktop`、`pnpm qa`（控制台 0 错误）全绿；
+  - 无头 Chrome 专项验证：确认 `.tonight` 与 `.flow-cover-hit` 归零；切源加载（`opening`）与未登录（`login`）时 `.flow-retry` 为 0；真实空队列断供时 `.flow-retry` 文案为「重试」；控制台 0 错误。
+- 遗留：等待用户继续讨论星流页面内细节与歌词呈现。
+
+---
+
 ## #368 — 2026-12-02 — 推荐歌单归入歌单列表、星流双向切换球、来源玻璃弹层与退出不停播保活
 
 - 目标：响应用户桌面验收反馈，重整实验特性「推荐流」与「门厅」的前端入口与星流生命周期——将有界推荐歌单自然归入歌单列表底部，取消独立「今日星团」；在左侧 Dock 增加星云/星流双向切换球；修掉星流原生下拉框白底白字导致 QQ 猜你喜欢与波点推荐隐身的缺陷；拆分「退回主舞台」与「销毁会话」实现退回主舞台不断播、重进无缝续接上次曲目与今夜星座草稿。默认关闭实验开关时主界面零变化。
