@@ -1,0 +1,5 @@
+name = "lyrae-update-worker"
+main = "index.js"
+compatibility_date = "2025-12-01"
+
+routes = [{ pattern = "update.lyrae.top", custom_domain = true }]

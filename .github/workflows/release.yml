@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '可选版本号（x.y.z，仅用于此次手动构建产出，留空则取 package.json）'
+        required: false
+        type: string
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: 版本核对与纯本地检查
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      override_version: ${{ steps.ver.outputs.override_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 核对版本号与发布护栏
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            node scripts/ci-guard.mjs --check-tag "${{ github.ref_name }}" --github-output
+          else
+            node scripts/ci-guard.mjs --resolve-version --input-version "${{ inputs.version }}" --github-output
+          fi
+
+      - name: 构建与纯本地单测（不联网、不请求音乐平台）
+        shell: bash
+        run: |
+          pnpm build
+          pnpm build:main
+          pnpm check:arch
+          node scripts/sections-regression.mjs
+          node scripts/lyric-regression.mjs
+          node scripts/romanize-regression.mjs
+          node scripts/playlist-merge-regression.mjs
+          node scripts/userdata-location-regression.cjs
+          node scripts/updater-regression.cjs
+          node scripts/native-regression.cjs
+          node scripts/media-session-regression.mjs
+          node infra/update-worker/test.mjs
+
+  package:
+    name: 打包 (${{ matrix.name }})
+    needs: preflight
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: win
+            os: windows-latest
+            pkg_script: package:win
+          - name: mac
+            os: macos-latest
+            pkg_script: package:mac
+          - name: linux
+            os: ubuntu-latest
+            pkg_script: package:linux
+    env:
+      LYRAE_DIST_DIR: ${{ runner.temp }}/lyrae-dist
+      LYRAE_CACHE_ROOT: ${{ runner.temp }}/lyrae-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: 缓存 Electron 与 electron-builder 下载
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lyrae-cache
+          key: lyrae-electron-${{ runner.os }}-${{ hashFiles('package.json', 'build/app-deps/package-lock.json') }}
+          restore-keys: |
+            lyrae-electron-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建桌面安装包
+        shell: bash
+        run: |
+          if [ "${{ needs.preflight.outputs.override_version }}" = "true" ]; then
+            pnpm build:desktop
+            node scripts/package-app.mjs --${{ matrix.name }} --version "${{ needs.preflight.outputs.version }}"
+          else
+            pnpm ${{ matrix.pkg_script }}
+          fi
+
+      - name: 发布前暂存目录护栏检查
+        shell: bash
+        run: |
+          node scripts/ci-guard.mjs --check-staging "${{ runner.temp }}/lyrae-dist/staging" --expect-version "${{ needs.preflight.outputs.version }}"
+
+      - name: 收集并核对平台发布资产
+        shell: bash
+        run: |
+          node scripts/ci-guard.mjs --collect-assets --platform "${{ matrix.name }}" --version "${{ needs.preflight.outputs.version }}" --dist "${{ runner.temp }}/lyrae-dist" --out "${{ runner.temp }}/release-assets"
+
+      - name: 上传构建产物（Actions artifact）
+        uses: actions/upload-artifact@v4
+        with:
+          name: lyrae-${{ matrix.name }}
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+
+  release:
+    name: 生成 latest.json 并创建 GitHub Release
+    needs: [preflight, package]
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: 下载三平台安装包资产
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lyrae-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/all-assets
+
+      - name: 生成 latest.json 与最终资产齐备校验
+        shell: bash
+        run: |
+          node scripts/make-latest-json.mjs \
+            --version "${{ needs.preflight.outputs.version }}" \
+            --page "https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}" \
+            --dir "${{ runner.temp }}/all-assets" \
+            --out "${{ runner.temp }}/all-assets/latest.json" \
+            --notes "Lyrae ${{ github.ref_name }} 预览版（占位更新说明，发布前人工补充）"
+          node scripts/ci-guard.mjs --check-release-assets --version "${{ needs.preflight.outputs.version }}" --dir "${{ runner.temp }}/all-assets"
+
+      - name: 创建 GitHub Release 并上传全部资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          EXTRA_ARGS=()
+          if [ "${{ needs.preflight.outputs.prerelease }}" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "${{ github.ref_name }}" "${{ runner.temp }}/all-assets/"* \
+            --repo "${{ github.repository }}" \
+            --title "Lyrae ${{ needs.preflight.outputs.version }}" \
+            --notes "Lyrae v${{ needs.preflight.outputs.version }} 更新说明（占位文案）。" \
+            "${EXTRA_ARGS[@]}"

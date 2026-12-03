@@ -337,3 +337,13 @@ flowchart TD
 - 触发：`electron/main.cjs` 里 `qqRenew.start()`：启动 20 秒后检查一次，之后每 6 小时；票据用满 2 天（`QQ_RENEW_AFTER_MS`）就续。`qqSession(http).onExpired` 确认过期时也续一次；`QqLogin.getAccount` 发现过期时先等续期，续上了按新票据重查。
 - 写入走 `CookieStore.set`（原子写），触发 `cookies.onChange`，取链 / 兜底 / 会员缓存随之清空。
 - 回归：`scripts/qq-renew-regression.mjs`（15 项，离线，已接入 `qa:backend`）。
+
+## 发布与更新链路（第 1 步 B / C）
+
+`tag → CI → Release → Worker → 客户端` 五环串联：
+
+1. **Tag**：在 `main` 同步好 `package.json` 版本号与变更日志后，打对应 `vX.Y.Z` 标签并推送到 GitHub（`violetsnowl/Lyrae`）。
+2. **CI**（`.github/workflows/release.yml`）：`preflight` 校验 tag 等于 `package.json` 版本且跑完不联网纯本地单测；`package` 矩阵在 Windows / macOS（一次出 `arm64` + `x64` dmg/zip）/ Linux（AppImage）三端运行 `package-app.mjs` 并经 `scripts/ci-guard.mjs` 复检暂存包无测试字段、无 `.exe/.dll/.node` 依赖文件；手动 `workflow_dispatch` 到上传 artifact 为止。
+3. **Release**：tag 流程汇总三端产物，用 `scripts/make-latest-json.mjs` 生成指向 `https://update.lyrae.top/<文件名>` 的 `latest.json`，连同所有安装包、`.blockmap`、`latest*.yml` 上传为 GitHub Release 资产（版本 `< 1.0.0` 标 `prerelease`）。
+4. **Worker**（`infra/update-worker/`）：绑定自定义域 `update.lyrae.top`，对 `/latest*.yml` 与 `/latest.json` 查询最新非草稿 Release（含 `prerelease`、5 分钟缓存、302 `no-cache`），对白名单带版本号安装包直转 `releases/download/v<版本>/<文件名>`（长缓存），其余路径 404。
+5. **客户端**（`electron/updater.cjs`）：打包读取 `https://update.lyrae.top`；Windows / Linux 经 `electron-updater` 读 `latest*.yml` 自动下载并在退出或「现在重启」时静默换装，macOS 读 `latest.json` 提示用户前往允许域名的下载页手动下载。

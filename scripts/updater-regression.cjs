@@ -1,6 +1,7 @@
 // #392 应用内更新回归：纯逻辑 + 状态机（假的 electron-updater / fetch / 计时器），不联网、不碰真实资料目录
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const {
@@ -419,6 +420,104 @@ test('Mac 分支源码里 process.platform === darwin 时不会 require electron
   // electron-updater 只在 loadUpdater 默认实现里 require，且只被非 Mac 分支（ensureAutoUpdater）调用
   assert.equal((src.match(/require\('electron-updater'\)/g) || []).length, 1);
   assert.match(src, /isMac \? checkWithLatestJson\(token\) : checkWithElectronUpdater\(token\)/);
+});
+
+test('CI 工具：make-latest-json 产出符合附录格式且可被 parseLatestJson 消费，缺包时报错', async () => {
+  const { buildLatestJson } = await import('./make-latest-json.mjs');
+  const tmpBase =
+    process.platform === 'win32' && fs.existsSync('E:\\CUFE\\vibecoding\\lyrae-dist')
+      ? 'E:\\CUFE\\vibecoding\\lyrae-dist\\tmp-userdata'
+      : os.tmpdir();
+  fs.mkdirSync(tmpBase, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(tmpBase, 'latest-json-'));
+  try {
+    for (const f of [
+      'Lyrae-0.9.9-mac-arm64.dmg',
+      'Lyrae-0.9.9-mac-x64.dmg',
+      'Lyrae-Setup-0.9.9.exe',
+      'Lyrae-0.9.9-linux-x86_64.AppImage',
+    ]) {
+      fs.writeFileSync(path.join(dir, f), '');
+    }
+    const out = buildLatestJson({
+      version: '0.9.9',
+      page: 'https://github.com/violetsnowl/Lyrae/releases/tag/v0.9.9',
+      dir,
+      date: '2026-12-03',
+      notes: 'test notes',
+    });
+    assert.deepEqual(out, {
+      version: '0.9.9',
+      date: '2026-12-03',
+      notes: 'test notes',
+      page: 'https://github.com/violetsnowl/Lyrae/releases/tag/v0.9.9',
+      files: {
+        'mac-arm64': 'https://update.lyrae.top/Lyrae-0.9.9-mac-arm64.dmg',
+        'mac-x64': 'https://update.lyrae.top/Lyrae-0.9.9-mac-x64.dmg',
+        'win-x64': 'https://update.lyrae.top/Lyrae-Setup-0.9.9.exe',
+        'linux-x64': 'https://update.lyrae.top/Lyrae-0.9.9-linux-x86_64.AppImage',
+      },
+    });
+    assert.equal(parseLatestJson(out, 'arm64').downloadUrl, out.files['mac-arm64']);
+    assert.equal(parseLatestJson(out, 'x64').downloadUrl, out.files['mac-x64']);
+
+    fs.rmSync(path.join(dir, 'Lyrae-0.9.9-linux-x86_64.AppImage'));
+    assert.throws(() => buildLatestJson({ version: '0.9.9', dir }), /缺少安装包.*linux-x64/);
+    const partial = buildLatestJson({ version: '0.9.9', dir, allowMissing: true });
+    assert.equal('linux-x64' in partial.files, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂存目录无测试字段及 DMG 背景按存在启用', async () => {
+  const { checkTagMatchesPkg, resolveDispatchVersion, checkStagedApp, isPrereleaseVersion } = await import('./ci-guard.mjs');
+  const createBuilderConfig = require('../build/electron-builder.config.cjs');
+
+  assert.equal(isPrereleaseVersion('0.9.9'), true);
+  assert.equal(isPrereleaseVersion('1.0.0'), false);
+  assert.deepEqual(checkTagMatchesPkg({ tag: 'v0.1.0', rootPkg: { version: '0.1.0' } }), {
+    version: '0.1.0',
+    prerelease: true,
+    override_version: false,
+  });
+  assert.deepEqual(resolveDispatchVersion({ inputVersion: '0.9.9', rootPkg: { version: '0.1.0' } }), {
+    version: '0.9.9',
+    prerelease: true,
+    override_version: true,
+  });
+  assert.throws(() => checkTagMatchesPkg({ tag: 'v0.2.0', rootPkg: { version: '0.1.0' } }), /不一致/);
+
+  const tmpBase =
+    process.platform === 'win32' && fs.existsSync('E:\\CUFE\\vibecoding\\lyrae-dist')
+      ? 'E:\\CUFE\\vibecoding\\lyrae-dist\\tmp-userdata'
+      : os.tmpdir();
+  fs.mkdirSync(tmpBase, { recursive: true });
+  const staging = fs.mkdtempSync(path.join(tmpBase, 'ci-guard-'));
+  try {
+    const stubDir = path.join(staging, 'node_modules', '@neteasecloudmusicapienhanced', 'unblockmusic-utils');
+    fs.mkdirSync(stubDir, { recursive: true });
+    fs.writeFileSync(path.join(stubDir, 'package.json'), JSON.stringify({ version: '0.0.0-lyrae-disabled' }));
+    fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0' }));
+    assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
+
+    // Mac dmg 无背景图时不设 background，有 build/dmg-background.png 时自动带上
+    const cfgWithoutBg = createBuilderConfig({ electronVersion: '43.3.0', outputDir: staging, stagingDir: staging });
+    assert.equal('background' in cfgWithoutBg.dmg, false);
+    assert.equal(cfgWithoutBg.dmg.contents.length, 2);
+    assert.equal(cfgWithoutBg.dmg.contents[1].path, '/Applications');
+
+    fs.mkdirSync(path.join(staging, 'build'), { recursive: true });
+    fs.writeFileSync(path.join(staging, 'build', 'dmg-background.png'), 'png');
+    const cfgWithBg = createBuilderConfig({ electronVersion: '43.3.0', outputDir: staging, stagingDir: staging });
+    assert.equal(cfgWithBg.dmg.background, 'build/dmg-background.png');
+
+    // 含测试字段或原生文件时拦截
+    fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0', lyraeTestNativeShell: true }));
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /lyraeTestNativeShell/);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
 });
 
 (async () => {

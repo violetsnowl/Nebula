@@ -7,7 +7,13 @@
  *
  * 路径都相对暂存目录（projectDir），暂存目录里的布局与仓库一致，见 package-app.mjs。
  */
-module.exports = function createConfig({ electronVersion, electronDist, outputDir }) {
+const fs = require('node:fs');
+const path = require('node:path');
+
+module.exports = function createConfig({ electronVersion, electronDist, outputDir, stagingDir }) {
+  const dmgBackground = path.join(stagingDir || process.cwd(), 'build', 'dmg-background.png');
+  const hasDmgBackground = fs.existsSync(dmgBackground);
+
   return {
     appId: 'top.lyrae.app',
     productName: 'Lyrae',
@@ -82,6 +88,15 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
       identity: '-',
       hardenedRuntime: false,
       gatekeeperAssess: false,
+    },
+    dmg: {
+      // 背景图由设计另做，有 build/dmg-background.png 才启用
+      ...(hasDmgBackground ? { background: 'build/dmg-background.png' } : {}),
+      window: { width: 540, height: 380 },
+      contents: [
+        { x: 140, y: 190 },
+        { x: 400, y: 190, type: 'link', path: '/Applications' },
+      ],
     },
 
     linux: {

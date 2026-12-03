@@ -6,6 +6,30 @@
 
 ---
 
+## #400 — 2026-12-03 — 发布第 1 步 C：CI 发布流水线（release.yml）与更新转发 Worker（update.lyrae.top）
+
+- 起因：完善公开发布与自动更新服务端闭环（只建流水线与转发器，不打 tag、不建 Release、不部署、不推送）。
+- 改动点：
+  - **C1 GitHub Actions 发布流水线**：
+    - 新增 `.github/workflows/release.yml`：支持 `workflow_dispatch`（可选覆盖 `version`，只打包并上传 Actions artifact）与 `push: tags: ['v*']`（构建四端产物并创建 GitHub Release，`< 1.0.0` 标 prerelease）；固定 Node 24、pnpm 11、缓存 pnpm store 与 `LYRAE_CACHE_ROOT` 下载目录；`preflight` 仅运行不联网纯本地单测（`pnpm build`、`build:main`、`check:arch`、本地回归与 Worker 单测）。
+    - 新增 `scripts/ci-guard.mjs` 与 `scripts/make-latest-json.mjs`：tag 与根 `package.json` 版本核对、暂存目录无测试字段（`lyraeTestUserDataDir` / `lyraeTestNativeShell`）与无 `.exe / .dll / .node` 依赖复检、平台资产收集，以及汇总生成带 `https://update.lyrae.top/<文件名>` 链接的 `latest.json`。
+    - `build/electron-builder.config.cjs` 与 `scripts/package-app.mjs`：Mac DMG 预留 `build/dmg-background.png`（有文件才启用）与左应用 / 右 `/Applications` 的 `contents` 图标位置。
+    - `scripts/updater-regression.cjs` 新增 `make-latest-json`、`ci-guard` 与 Mac DMG 预留配置回归用例（总计 23 项）。
+  - **C2 更新转发 Worker**：
+    - 新增 `infra/update-worker/`（`index.js`、`wrangler.toml`、`test.mjs`、`README.md`），绑定 `update.lyrae.top`：
+      - `/latest.yml`、`/latest-mac.yml`、`/latest-linux.yml`、`/latest.json`：查最新非草稿 Release（包含 `prerelease`）、`caches.default` 缓存 5 分钟，返回 `302` + `Cache-Control: no-cache`（可选环境变量 `GITHUB_TOKEN`，不存密钥）；API 异常返回 `502` 且不写入缓存。
+      - 白名单正则表达式匹配带版本 `.exe` / `.dmg` / `.zip` / `.AppImage`（含 `.blockmap`），解析版本号直接 `302` 到 `github.com/violetsnowl/Lyrae/releases/download/v<版本>/<文件名>` 并附长缓存头；其余路径 `404`；只允许 `GET / HEAD`（其余 `405`）。
+      - `node infra/update-worker/test.mjs`（6 项）接进 `package.json` 的 `qa:backend`。
+  - **文档**：`docs/project/ARCHITECTURE.md` 新增「发布与更新链路」小节，说明 `tag → CI → Release → Worker → 客户端` 五环串联。
+- 验证方式：
+  - `node infra/update-worker/test.mjs`（6/6）与 `node scripts/updater-regression.cjs`（23/23）通过；`js-yaml` 解析校验 `.github/workflows/release.yml` 通过。
+  - 本机按工作流步骤模拟 Windows 构建路径：`ci-guard --check-tag v0.1.0` → `pnpm package:win` → `--check-staging` → `--collect-assets` → `make-latest-json` 全通过，另用四平台产物清单验证完整 `latest.json` 生成与 15 项资产检查通过，模拟产物已全部清理。
+  - 提交前 `pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留与风险：
+  - Mac / Linux 打包路径与 `.github/workflows/release.yml` 本身未在真实 GitHub Runners 上实际触发（受限不推送、不打 tag）；Worker 仅本地单测，待用户本人登录后用 `wrangler deploy` 上线并测 `curl -I https://update.lyrae.top/latest.json`。
+
+---
+
 ## #399 — 2026-12-03 — 发布第 2 步：LICENSE（GPL-3.0 全文）与 TRADEMARKS.md
 
 - 起因：仓库门面第一块。许可证早已定为 GPL-3.0（第 0 步），但仓库里一直没有 LICENSE 文件，GitHub 也识别不出许可证。

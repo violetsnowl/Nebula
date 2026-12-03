@@ -217,7 +217,7 @@ copyInto('build', (src) => {
   // 任务栏缩略图按钮的图标 build/thumbar/*.png（electron/thumbar.cjs 运行时读）
   if (src === path.join(root, 'build', 'thumbar')) return true;
   if (path.dirname(src) === path.join(root, 'build', 'thumbar')) return /\.png$/.test(src);
-  return path.basename(path.dirname(src)) === 'build' && /^icon\.[^.]+$/.test(path.basename(src));
+  return path.basename(path.dirname(src)) === 'build' && (/^icon\.[^.]+$/.test(path.basename(src)) || path.basename(src) === 'dmg-background.png');
 });
 
 // 5) electron-builder
@@ -229,6 +229,7 @@ const config = createConfig({
   // 只在「本机打 Windows」时用仓库里已有的 Electron；CI 在别的系统上打包，由 electron-builder 下载对应架构的
   electronDist: platform === 'win' && process.platform === 'win32' ? path.join(root, 'node_modules', 'electron', 'dist') : undefined,
   outputDir,
+  stagingDir: staging,
 });
 process.chdir(staging);
 await build({
