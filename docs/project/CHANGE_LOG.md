@@ -6,6 +6,17 @@
 
 ---
 
+## #401 — 2026-12-03 — 发布第 2 步：仓库门面（中英 README、实拍素材、license 字段）
+
+- 目标：GitHub 门面只叫 Lyrae，中文为主、另配英文版；画面用真实曲库实拍，帐号信息不入镜。
+- 改动点：
+  - `README.md` 重写（Claude 起草、neon 改定）：一句话定位、封面星云 / 九个平台 / 歌词舞台 / 光与空间、下载与首次打开说明（SmartScreen、Gatekeeper、`xattr -cr`）、四条使用声明、从源码运行、许可证与商标（指向 `TRADEMARKS.md`）。
+  - 新增 `README.en.md`（neon 意译，Claude 校订三处：舞台名 Drift / Editorial / Spatial、same-recording fallback、海外平台排前）。
+  - 新增 `docs/media/`：`hero.gif`（880×495，13 fps，约 7.9 MB）、`nebula.png`、`lyrics.png`、`space.png`（1760×990）。由 Antigravity hydrogen 用用户资料**副本**拍摄：启动前清空副本里 10 个平台的登录令牌，侧栏与帐号面板不入镜，收尾删除副本；原资料目录修改时间前后一致。
+  - `package.json`：补 `"license": "GPL-3.0-only"`；`description` 改成与 GitHub About 同一句（exe 的 FileDescription 取 productName，不受影响）。
+- 验证：`pnpm build`、`pnpm qa` 全绿；四张素材逐张看过，无昵称、头像、歌单名与会员提示。
+- 遗留与风险：GitHub About / topics 需用户在网页上填（本机无 gh）；`hero.gif` 体积偏大，宣传前洗历史时可再压；许可证写的是 GPL-3.0-only，若想允许「或更新版本」需改成 GPL-3.0-or-later。
+
 ## #400 — 2026-12-03 — 发布第 1 步 C：CI 发布流水线（release.yml）与更新转发 Worker（update.lyrae.top）
 
 - 起因：完善公开发布与自动更新服务端闭环（只建流水线与转发器，不打 tag、不建 Release、不部署、不推送）。

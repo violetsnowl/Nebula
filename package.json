@@ -1,7 +1,8 @@
 {
   "name": "lyrae",
   "productName": "Lyrae",
-  "description": "A visual music player where music becomes space.",
+  "description": "A desktop music player that unfolds your cross-platform library into an endless nebula of album covers.",
+  "license": "GPL-3.0-only",
   "private": true,
   "version": "0.1.0",
   "type": "module",
