@@ -447,12 +447,16 @@ function trackWindowState(win) {
   });
 }
 
+// 应用图标：开发期直接读 build/ 下的资产（打包后由 electron-builder 写进可执行文件）
+const APP_ICON = path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+
 function createWindow() {
   const ws = readWindowState();
   const win = new BrowserWindow({
     width: ws.width,
     height: ws.height,
     ...(ws.x !== undefined ? { x: ws.x, y: ws.y } : {}),
+    ...(fs.existsSync(APP_ICON) ? { icon: APP_ICON } : {}),
     minWidth: 1024,
     minHeight: 700,
     backgroundColor: '#0a0b15',

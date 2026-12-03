@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep neutral obsidian base (zero blue cast) -->
+    <radialGradient id="lw2-bg" cx="64%" cy="34%" r="78%">
+      <stop offset="0%" stop-color="#161618"/>
+      <stop offset="48%" stop-color="#0A0A0C"/>
+      <stop offset="100%" stop-color="#040405"/>
+    </radialGradient>
+    <radialGradient id="lw2-ambient" cx="64%" cy="38%" r="34%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.065"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.015"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lw2-sq-rim" x1="82%" y1="12%" x2="18%" y2="88%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+
+    <!-- L: Mid-silver smoked optical glass (clear at 64px, seamless with 48px) -->
+    <linearGradient id="lw2-l-top" x1="680" y1="380" x2="184" y2="864" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A4A4AA" stop-opacity="0.92"/>
+      <stop offset="46%" stop-color="#7B7B81" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#54545A" stop-opacity="0.92"/>
+    </linearGradient>
+    <radialGradient id="lw2-l-bounce" cx="590" cy="500" r="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="52%" stop-color="#E4E4E8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lw2-l-wall-stem" x1="392" y1="160" x2="414" y2="704" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#46464C"/>
+      <stop offset="45%" stop-color="#56565C"/>
+      <stop offset="100%" stop-color="#2D2D32"/>
+    </linearGradient>
+    <linearGradient id="lw2-l-wall-right" x1="848" y1="704" x2="790" y2="892" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#525258"/>
+      <stop offset="100%" stop-color="#2B2B30"/>
+    </linearGradient>
+    <linearGradient id="lw2-l-wall-bottom" x1="790" y1="878" x2="184" y2="878" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#323238"/>
+      <stop offset="100%" stop-color="#19191D"/>
+    </linearGradient>
+    <linearGradient id="lw2-l-rim" x1="688" y1="392" x2="184" y2="864" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82"/>
+      <stop offset="48%" stop-color="#DCDCE0" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Vega: Translucent optical quartz crystal (edges brighter than interior, internal refraction) -->
+    <linearGradient id="lw2-v-body" x1="848" y1="280" x2="528" y2="504" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.84"/>
+      <stop offset="48%" stop-color="#DFDFE4" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#F6F6FA" stop-opacity="0.68"/>
+    </linearGradient>
+    <linearGradient id="lw2-v-facet-l" x1="780" y1="340" x2="580" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="lw2-v-facet-r" x1="848" y1="280" x2="660" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="lw2-v-wall-right" x1="856" y1="280" x2="744" y2="526" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#9A9AA2" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="lw2-v-wall-bottom" x1="752" y1="515" x2="528" y2="515" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8C8CE" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#76767E" stop-opacity="0.22"/>
+    </linearGradient>
+
+    <!-- Physical prism dispersion: crimson on left bevel exterior, cyan-violet on right bevel exterior -->
+    <linearGradient id="lw2-disp-r" x1="640" y1="280" x2="528" y2="504" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF3B5C" stop-opacity="0.06"/>
+      <stop offset="48%" stop-color="#FF3B5C" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#FF3B5C" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="lw2-disp-c" x1="848" y1="280" x2="736" y2="504" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38D4FF" stop-opacity="0.10"/>
+      <stop offset="50%" stop-color="#48C2FF" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#8474FF" stop-opacity="0.08"/>
+    </linearGradient>
+
+    <clipPath id="lw2-clip-sq">
+      <rect x="64" y="64" width="896" height="896" rx="160" ry="160"/>
+    </clipPath>
+    <clipPath id="lw2-clip-l">
+      <polygon points="264,160 392,160 392,704 848,704 768,864 184,864 264,704"/>
+    </clipPath>
+    <clipPath id="lw2-clip-v">
+      <polygon points="640,280 848,280 736,504 528,504"/>
+    </clipPath>
+
+    <filter id="lw2-blur-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+    <filter id="lw2-blur-disp" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+    <filter id="lw2-blur-fresnel" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#lw2-clip-sq)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#lw2-bg)"/>
+    <rect x="64" y="64" width="896" height="896" fill="url(#lw2-ambient)"/>
+
+    <!-- Canonical N-merge mark scaled 0.82 and optically centered -->
+    <g transform="translate(84.78 87.24) scale(0.82)">
+      <!-- Grounded spatial shadow -->
+      <g filter="url(#lw2-blur-shadow)" opacity="0.80">
+        <polygon points="292,202 420,202 420,746 876,746 796,906 212,906 292,746" fill="#000000"/>
+        <polygon points="668,322 876,322 764,546 556,546" fill="#000000"/>
+      </g>
+
+      <!-- L: Sleek 3D Extruded Side Walls (+22, +28) — clean planar volume, zero wireframe CAD lines -->
+      <polygon points="392,160 414,188 414,732 392,704" fill="url(#lw2-l-wall-stem)"/>
+      <polygon points="848,704 870,732 790,892 768,864" fill="url(#lw2-l-wall-right)"/>
+      <polygon points="768,864 790,892 206,892 184,864" fill="url(#lw2-l-wall-bottom)"/>
+
+      <!-- L: Mid-Silver Optical Glass Top Face -->
+      <polygon points="264,160 392,160 392,704 848,704 768,864 184,864 264,704" fill="url(#lw2-l-top)"/>
+      <polygon points="264,160 392,160 392,704 848,704 768,864 184,864 264,704" fill="url(#lw2-l-bounce)"/>
+
+      <!-- L: Subtle internal edge-scattering glint (soft optical depth, not wireframe) -->
+      <g clip-path="url(#lw2-clip-l)" fill="none" filter="url(#lw2-blur-fresnel)">
+        <polyline points="392,160 392,704 848,704" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="10"/>
+      </g>
+
+      <!-- L: Crisp Subtle Side Wall Separation & Directional Specular Rim -->
+      <polyline points="870,732 790,892 206,892" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.8" stroke-linejoin="round"/>
+      <line x1="768" y1="864" x2="790" y2="892" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.8"/>
+      <polygon points="264,160 392,160 392,704 848,704 768,864 184,864 264,704" fill="none" stroke="url(#lw2-l-rim)" stroke-width="3.2" stroke-linejoin="round"/>
+
+      <!-- Vega: Physical Chromatic Dispersion (whisper-thin crimson left exterior, cyan-violet right exterior) -->
+      <g fill="none" stroke-linecap="round" filter="url(#lw2-blur-disp)">
+        <line x1="635.5" y1="281.5" x2="523.5" y2="505.5" stroke="url(#lw2-disp-r)" stroke-width="4.8"/>
+        <line x1="852.5" y1="278.5" x2="740.5" y2="502.5" stroke="url(#lw2-disp-c)" stroke-width="4.8"/>
+      </g>
+
+      <!-- Vega: Sleek Translucent Crystal Walls (+16, +22) -->
+      <polygon points="848,280 864,302 752,526 736,504" fill="url(#lw2-v-wall-right)"/>
+      <polygon points="736,504 752,526 544,526 528,504" fill="url(#lw2-v-wall-bottom)"/>
+
+      <!-- Vega: Translucent Cut Quartz Top Face (edges brighter than interior) -->
+      <polygon points="640,280 848,280 736,504 528,504" fill="url(#lw2-v-body)"/>
+
+      <!-- Vega: Internal Optical Refraction Plane, Caustic Line & Inner Fresnel Glow -->
+      <g clip-path="url(#lw2-clip-v)">
+        <polygon points="640,280 790,280 616,504 528,504" fill="url(#lw2-v-facet-l)"/>
+        <polygon points="790,280 848,280 736,504 616,504" fill="url(#lw2-v-facet-r)"/>
+        <!-- Subtle internal dispersion flanking the refraction line -->
+        <g fill="none" stroke-linecap="round" filter="url(#lw2-blur-disp)">
+          <line x1="787.5" y1="280" x2="613.5" y2="504" stroke="#FF3B5C" stroke-opacity="0.16" stroke-width="2.6"/>
+          <line x1="792.5" y1="280" x2="618.5" y2="504" stroke="#38D4FF" stroke-opacity="0.18" stroke-width="2.6"/>
+        </g>
+        <!-- Crisp single internal optical refraction ridge -->
+        <line x1="790" y1="280" x2="616" y2="504" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="2.2"/>
+        <!-- Inner Fresnel total-internal-reflection brightening along all 4 edges -->
+        <polygon points="640,280 848,280 736,504 528,504" fill="none" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="14" filter="url(#lw2-blur-fresnel)"/>
+      </g>
+
+      <!-- Vega: Razor-Bright Pure White Crystal Rim (edge brighter than face) -->
+      <polyline points="848,280 864,302 752,526 544,526 528,504" fill="none" stroke="#FFFFFF" stroke-opacity="0.46" stroke-width="1.8" stroke-linejoin="round"/>
+      <line x1="736" y1="504" x2="752" y2="526" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="1.8"/>
+      <polygon points="640,280 848,280 736,504 528,504" fill="none" stroke="#FFFFFF" stroke-opacity="1" stroke-width="4.2" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Crisp subtle glass rim of the Windows rounded square -->
+    <rect x="65.5" y="65.5" width="893" height="893" rx="158.5" ry="158.5" fill="none" stroke="url(#lw2-sq-rim)" stroke-width="3"/>
+  </g>
+</svg>
