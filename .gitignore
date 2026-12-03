@@ -21,3 +21,7 @@ cookies.json
 Thumbs.db
 .idea/
 .vscode/
+
+# 本机与私人资料（2026-12-03 起不入公开仓库）
+.claude/
+docs/meta/

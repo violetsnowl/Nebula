@@ -6,6 +6,22 @@
 
 ---
 
+## #385 — 2026-12-03 — 仓库止血：私人文档移出公开仓库、清掉本机绝对路径
+
+- 目标：落实发布第 0 步仓库体检的止血项。仓库一直公开，但用户要求按「从未公开」处理；历史清洗留到对外宣传前一次做完。
+- 改动点：
+  - `.gitignore`：加入 `.claude/` 和 `docs/meta/`。
+  - `docs/meta/` 下的 `USER_PROFILE.md`、`HANDOFF.md`、`CONTEXT_SNAPSHOT.md` 用 `git rm --cached` 移出仓库，本机文件照常读写。`docs/meta/` 里另建了一个独立的本地 git 仓库做版本备份，以后可推到私有远端。`AGENTS.md` 恢复流程加了一句说明：没有这三份文件的机器从第 4 条读起；标题改为「天琴 / Lyrae（内部代号 Nebula）」。
+  - 本机绝对路径改成相对写法，涉及 7 个文件：`AGENTS.md`、`PLAYER_IMPL_PLAN.md`、`APPLE_MUSIC_HANDOFF.md`、`CHANGE_LOG.md`、`FOYER.md`、`NOTES.md`、`PROJECT.md`。
+    - 规则：`E:\…\nebula` → 「本仓库目录」；同级目录 → `../xxx`；用户目录 → `~`；早已失效的系统临时目录 → 占位说明。
+    - 复查命令 `git grep -E 'Users[\\/]+LIU|CUFE'` 已无命中（`docs/meta` 除外，它已不入库）。
+- 验证：纯文档与忽略规则改动，与 #386 同一轮 `pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron` 全绿。
+- 遗留：
+  - 这三份文件和旧路径仍在 git 历史里，要等宣传前用 git filter-repo 洗一次（方案见第 0 步交接）。
+  - 第三方平台图标搬到 `src/assets/platforms/`，以及配套的 LICENSE / NOTICE，归第 2 步「仓库门面」一起做。
+
+---
+
 ## #384 — 2026-12-03 — 应用图标定稿（天琴 / Lyrae「L + 织女晶片」），接入开发版主窗口
 
 - 目标：发布第 0 步要求 1.0 前必须有自己的应用图标。用户要求不由一方单独设计：Claude 与 Antigravity neon（xhigh）讨论交锋七轮后共同出稿，用户在开发版任务栏实看后验收「定了」。
@@ -276,7 +292,7 @@
 - 已知未改（四项）与按曲目缓存上限核查（只读代码）：
   - **已知未改四项**：① `travel-exit` 首次打开冷开尖峰（复现态 `25–29 ms`）；② `travel-switch` 两次 `50.0 ms` 压线；③ 镜头飞行（`PanController.animateToCenter` P95 `25.0 ms`，涉及尾随手感待用户亲自审视）；④ 播放挂机末段 `+10.60 MiB` 压线。
   - **缓存上限核查结论**：大封面解码/URL（`src/lib/listen/bigCover.ts` 200）、穿行纹理层（`src/components/travel/coverTex.ts` 128 层 LRU、`covers.ts` 380 张）、穿行字形图集与测量表（`src/components/travel/glyphAtlas.ts` 固定单张纹理 + `widths > 4000` 清空）、星流取色（`src/components/recommendation/flowColors.ts` 48）、主舞台当前曲背景取色（`src/hooks/background/useBackground.ts` 无驻留缓存）、歌词缓存（`src/hooks/lyrics/useLyrics.ts` `warmed` 64、`src/main/services/lyricCache.ts` 500 + TTL）及音源解析缓存（`songResolver.ts` 256、`qqAdapter.ts` 512、`kugouAdapter.ts` 256）均有上限；**存在三处按曲目/封面增长且无上限或淘汰机制的渲染端缓存，标为后续观察项**：`src/lib/space/thumbs.ts`（`cache` Map 常驻 `72×72`/`18×18` 缩略图画布）、`src/lib/space/tone.ts`（`tones` Map 与 `localStorage` `'music-nebula.cover-tones.v1'`）、`src/lib/space/active.ts`（`loadedCovers` Set）；另 `coverTex.ts` 的 `map` 随曲保留小状态对象（不占纹理层与位图）。
-- 文档更新：`C:\Users\LIU\agent-bridge\work\perf\baseline-report.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/CHANGE_LOG.md`；仅文档收口，代码与构建产物相对 `#366` 零改动。
+- 文档更新：`~\agent-bridge\work\perf\baseline-report.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/CHANGE_LOG.md`；仅文档收口，代码与构建产物相对 `#366` 零改动。
 
 ---
 
@@ -427,7 +443,7 @@
   - 拖拽：P95 12.6 → 8.4 ms，超过两个刷新周期的帧 49.7% → 6.2%，每帧渲染通道 191 → 8。
   - 切歌：P95 20.9 → 16.7 ms（过 17.5 ms 线），≥25 ms 帧 3.2% → 1.8%。
   - 散开：P95 25.1 → 25.0 ms（仍未过），≥25 ms 帧 16.3% → 5.4%，超过两个刷新周期 74% → 30%。
-- **观感差异（有意取舍，指挥会话 2026-11-30 确认作为默认，不加开关）**：未悬停卡片的圆角边缘约 1 px 抗锯齿不同，旧的略软、新的略锐，放大才看得出；整窗约 3.1 万像素不同（通道差最大 102），播放条因为采样到卡片边缘跟着有差异；140 张卡计算样式无差异，悬停中的卡逐像素一致。对照图在仓库外：`C:\Users\LIU\agent-bridge\work\perf\stage-probe\step2\edge\`（`idle-zoom.png`、`idle-map.png`）。
+- **观感差异（有意取舍，指挥会话 2026-11-30 确认作为默认，不加开关）**：未悬停卡片的圆角边缘约 1 px 抗锯齿不同，旧的略软、新的略锐，放大才看得出；整窗约 3.1 万像素不同（通道差最大 102），播放条因为采样到卡片边缘跟着有差异；140 张卡计算样式无差异，悬停中的卡逐像素一致。对照图在仓库外：`~\agent-bridge\work\perf\stage-probe\step2\edge\`（`idle-zoom.png`、`idle-map.png`）。
 - **为什么没保住旧边缘**：无头 Chrome 小样（40 张卡）比较过 7 种写法。旧边缘来自每张卡各有一个离屏合成通道：封面加 `will-change: opacity` / `transform` 能保住旧边缘（差 2 个像素），通道数也原样保留（41）；只隐藏播放球、再加 `filter: opacity` / `opacity: .999` / `isolation` 的通道降到 1，边缘同样变了（约 2 万像素）；蒙版通道降到 1，画面差得更多（约 26 万像素）。省通道与保旧边缘在试过的写法里不能兼得。
 - 验证：播放球淡入、淡出各 4 个定帧的透明度和位移两版一致；聆听时指针停在卡上，播放球照常淡出，结束后为隐藏。`pnpm build`、`pnpm qa`、`pnpm build:desktop` 通过，控制台零错误；测试用资料副本已删除。
 
@@ -1347,7 +1363,7 @@
 
 **验证**：`$env:pnpm_config_verify_deps_before_run='false'; pnpm build; pnpm qa:backend; pnpm qa` 全绿（`tsc`、`vite build`、`check-arch`、`ui-playback-regression` 6/6、`sections-regression` 12/12、`qa:backend` 27 项含 `playlist-merge-regression`、`qa.cjs` 含 0 控制台错误）。
 
-**遗留与风险**：待合回 `main`（需先确认主工作区 `E:\CUFE\vibecoding\nebula` 无 Claude 未提交改动后 rebase、取正式编号再并入）。
+**遗留与风险**：待合回 `main`（需先确认主工作区 `本仓库目录` 无 Claude 未提交改动后 rebase、取正式编号再并入）。
 
 ## #300 — 2026-11-27 — 整合歌单后端：多歌单 $O(N)$ 去重整合、本机持久化与备用源直取兜底
 
@@ -1613,7 +1629,7 @@
 
 ## #289 — 2026-11-26 — 清理 travel-4neon 工作树与分支，「聆听时的舞台」正式搬入设置 › 聆听
 
-**背景**：用户验收后正式确定保留穿行（#287），批准清理遗留的 Gemini 短命工作树 `E:\CUFE\vibecoding\travel-4neon\nebula` 与分支 `travel-4neon`，并将「聆听时的舞台（漫游歌词 / 版面 / 穿行）」正式搬进「设置 › 聆听」，作为进入穿行补全与优化阶段前的收口准备。
+**背景**：用户验收后正式确定保留穿行（#287），批准清理遗留的 Gemini 短命工作树 `../travel-4neon/nebula` 与分支 `travel-4neon`，并将「聆听时的舞台（漫游歌词 / 版面 / 穿行）」正式搬进「设置 › 聆听」，作为进入穿行补全与优化阶段前的收口准备。
 
 **改动点**
 - 工作区与分支清理：核对 `travel-4neon` 无未提交改动后移除工作树、临时目录及本地分支 `travel-4neon`，`git worktree list` 恢复单一目录单主线 `main`。
@@ -1989,7 +2005,7 @@
 - **正式取号**：`fe/next-1 ~ fe/next-29` 依次正式取号为 `#235–#263`（保留原编号标注以便追溯），位于 `main` 的 `#234` 之上。
 - **恢复单主线文档**：更新 `AGENTS.md`、`docs/meta/HANDOFF.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/TRAVEL_HANDOFF.md`（去除并行工作树警告，保留已完成例外的历史记录）；同步更新 `docs/design/NEBULA_UI_SYSTEM.md` §7.1b 表格中的实现路径为 `lib/listen/flyTransition.ts`。
 
-**验证**：`pnpm build`、`pnpm qa:backend`、`pnpm qa`（含 `check:arch`、`qa:ui-playback`、`stageFlyExtra` 与十套版式）、`pnpm build:desktop` 全绿后提交推送，并删除 `E:\CUFE\vibecoding\fe\nebula` 工作树与本地 `fe/next` 分支。
+**验证**：`pnpm build`、`pnpm qa:backend`、`pnpm qa`（含 `check:arch`、`qa:ui-playback`、`stageFlyExtra` 与十套版式）、`pnpm build:desktop` 全绿后提交推送，并删除 `../fe/nebula` 工作树与本地 `fe/next` 分支。
 
 ## #263（原 fe/next-29）— 2026-11-25 — 用户桌面验收通过并结窗口：同步上下文快照与穿行接手文档
 
@@ -2353,7 +2369,7 @@
 
 ## #235（原 fe/next-1）— 2026-11-22 — 段落引擎：从歌词推断主歌 / 副歌 / 桥段、间奏与句组
 
-> 前端分支 `fe/next`（短命工作树 `E:\CUFE\vibecoding\fe\nebula`）上的提交，合回 main 时按主线日志顶部取号。
+> 前端分支 `fe/next`（短命工作树 `../fe/nebula`）上的提交，合回 main 时按主线日志顶部取号。
 
 **背景**：用户认为聆听模式下主舞台的表现力全压在歌词上，而漫游歌词是一套「空间字幕」，撑不起来。讨论后定的推进顺序：① 先做所有歌词模式共用的段落引擎（本条）；② 做样张 M，在同一首歌上对比漫游歌词现状、漫游歌词升级（段落开合、间奏让位、字照亮空间）、新模式「穿行」「版面」；③ 用户选定后在分支里实现，新模式挂开发者开关。
 
@@ -2378,7 +2394,7 @@
 - 无调试残留：探针脚本全程写在仓库外的草稿目录、用完即删；`grep` 确认 `src/` 与 `electron/` 里没有写死的本机路径。
 - 无凭据被跟踪：`.gitignore` 覆盖 `cookies.json` / `.env` / `qq-cookie.txt`；`git ls-files` 里只有源码 `cookieStore.ts`。
 
-**发现并记录的现场事实（没有改动它）**：存在第二个工作树 `E:\CUFE\vibecoding\fe\nebula`，分支 `fe/next`，领先 main 约 19 个提交（前端歌词版面 / 段落引擎 / 逐字波浪），工作树自身干净、分支未推送。这与 `AGENTS.md`、`HANDOFF.md` 里「只有一个工作目录、一条主线」的约定冲突。处理方式：在三份文档里**如实注明它的存在与「不要动」**，但没有删、没有合并、也没有改掉原来那条约定——是否合回 main 由用户决定。
+**发现并记录的现场事实（没有改动它）**：存在第二个工作树 `../fe/nebula`，分支 `fe/next`，领先 main 约 19 个提交（前端歌词版面 / 段落引擎 / 逐字波浪），工作树自身干净、分支未推送。这与 `AGENTS.md`、`HANDOFF.md` 里「只有一个工作目录、一条主线」的约定冲突。处理方式：在三份文档里**如实注明它的存在与「不要动」**，但没有删、没有合并、也没有改掉原来那条约定——是否合回 main 由用户决定。
 
 **文档改动**（按既有体系，不新建平行文档）：
 - `docs/meta/CONTEXT_SNAPSHOT.md`：「当前状态」整段改写为现在的样子（明确区分已验收 / 待验收 / 等账号才能确认）；分支段落写入并行工作树；代码地图补搜索合并、署名行过滤两条；待办按现状重排，并标注性能项「用户明确排除」。
@@ -4763,7 +4779,7 @@
   - 两份播放器母稿的副本，是 `docs/design/` 里同名文档的旧版本。
 
   原型不作为实现真源，所以打成带说明的标签 `archive/ui-nebula-design`（已推送）后，删除了分支（本地 + 远端）。要取回：`git checkout archive/ui-nebula-design -- prototype/`。
-- 工作目录收成一个：`E:\CUFE\vibecoding\nebula`（main），会话搬到这里；`nebula-ui` 工作树和已合入的 UI 分支，在会话搬过去后删除。
+- 工作目录收成一个：`本仓库目录`（main），会话搬到这里；`nebula-ui` 工作树和已合入的 UI 分支，在会话搬过去后删除。
 - main 工作区的 Electron 依赖里缺程序本体：pnpm 安装时跳过了 Electron 的下载脚本，`pnpm desktop` 会起不来。从旧工作区的同版本（43.3.0）本地复制补齐，没有重新下载。
 - 文档：
   - `AGENTS.md` 的分支纪律改为单主线；
@@ -6220,11 +6236,11 @@
 - A 的参数待用户确认（或采纳推荐）后，进入第 ④ 步写定稿真源。
 - `NEBULA_GLOBAL_UI_MASTER.md` 仍未入库。
 
-## #83 — 2026-11-09 — 工作区迁移路径同步（E:\CUFE\vibecoding）+ 快照刷新：全局 UI 重构进入设计审查
+## #83 — 2026-11-09 — 工作区迁移路径同步（<工作区>/）+ 快照刷新：全局 UI 重构进入设计审查
 
 **目标**
 
-1. 用户把两个工作区从 `C:\Users\LIU\Documents\Codex\2026-08-10\wo\work\` 迁到 `E:\CUFE\vibecoding\`（`nebula` = main，`nebula-ui` = UI 分支），构建产物迁到同级 `nebula-outputs`。迁移时的构建 / QA 路径适配一直没有提交，文档里的路径索引也随之失效。
+1. 用户把两个工作区从 `~\Documents\Codex\2026-08-10\wo\work\` 迁到 `<工作区>/`（`nebula` = main，`nebula-ui` = UI 分支），构建产物迁到同级 `nebula-outputs`。迁移时的构建 / QA 路径适配一直没有提交，文档里的路径索引也随之失效。
 2. 把本窗口用户确认的新阶段固化进交接文档。
 
 **改动**
@@ -6239,7 +6255,7 @@
 
 **遗留 / 风险**
 
-- main 工作树（`E:\CUFE\vibecoding\nebula`）里有同样未提交的三处路径适配，外加一份未跟踪的母稿副本，本次没动。等将来 branch → main 合并时，需要先清理 main 的这些本地改动，否则合并会被挡住。
+- main 工作树（`本仓库目录`）里有同样未提交的三处路径适配，外加一份未跟踪的母稿副本，本次没动。等将来 branch → main 合并时，需要先清理 main 的这些本地改动，否则合并会被挡住。
 - `NEBULA_GLOBAL_UI_MASTER.md` 继续保持未跟踪，等设计审查结论出来后再决定是否入库、以什么身份入库。
 
 ## #82 — 2026-10-14 — 交接口径刷新（mimo-hermes 归档表述）+ CHANGE_LOG 条目编号体系

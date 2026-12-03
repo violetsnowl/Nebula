@@ -75,9 +75,9 @@ pnpm qa:playback-live # 默认 108 条公开跨平台挑战样本联网统计
 
 换机器运行浏览器 QA 时，可设置 `NEBULA_QA_MODULES` 为包含 `playwright-core` 与 `pngjs` 的依赖目录，`NEBULA_CHROME` 为 Chromium/Chrome 可执行文件；不设置时保留原机器路径。也可在项目本地安装这两个测试依赖。演示曲目的音频地址仍是 SoundHelix，但 QA 里由本地静音 WAV 代替（#193），不需要联网。
 
-> Node 运行时：`C:\Users\LIU\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe`
+> Node 运行时：`~\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe`
 >
-> 产物路径易踩：`pnpm build` 输出到仓库外的同级目录 `../nebula-outputs/`（本机 `E:\CUFE\vibecoding\nebula-outputs`），桌面版则用 `pnpm build:desktop`（输出到 `dist/` + `dist-main/`）。`pnpm qa` 读取的是 outputs 里那份产物，**先 build 再 qa**。
+> 产物路径易踩：`pnpm build` 输出到仓库外的同级目录 `../nebula-outputs/`（本机 `../nebula-outputs`），桌面版则用 `pnpm build:desktop`（输出到 `dist/` + `dist-main/`）。`pnpm qa` 读取的是 outputs 里那份产物，**先 build 再 qa**。
 >
 > 远程仓库：`github.com/violetsnowl/Nebula`（2026-11-14 改名；2026-10 由 `a161858970-ux/nebula` 迁移；旧地址都自动重定向）。
 

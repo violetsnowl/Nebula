@@ -78,7 +78,7 @@
 
 ## 六、参考资料位置
 
-- folia 的 Apple 模块（临时目录，随时可能被清掉）：`C:\Users\LIU\AppData\Local\Temp\claude\1d5f8760457c2442\5b683da8-416a-4e84-8a51-668dbd7b2e6f\scratchpad\ref\folia\electron\appleMusic\`
+- folia 的 Apple 模块（临时目录，随时可能被清掉）：`<系统临时目录（已失效）>`
   - `README.md`：总体设计（本文第二、三节已摘要）；
   - `companionRequests.cjs`：页面内读取函数（操作白名单、`mk.api.v3.music` / `mk.api.music` 兼容、各接口路径、分页校验、401/403 区分、字段精简）；
   - `companionStorefront.cjs`：账号地区对齐（只关系 Apple 本平台播放）；
