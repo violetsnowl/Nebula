@@ -53,7 +53,7 @@ await test('打开：新建带独立分区的视图，圆角 14，加载地址�
   const { host, sent, children, views } = makeEnv();
   const s = host.open({ platform: 'qq', title: '登录 QQ 音乐', partition: 'persist:qq-music-login', url: 'https://y.qq.com/' });
   const v = views[0];
-  assert.deepEqual(v.opts.webPreferences, { partition: 'persist:qq-music-login', contextIsolation: true, nodeIntegration: false, sandbox: true });
+  assert.deepEqual(v.opts.webPreferences, { partition: 'persist:qq-music-login', contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false });
   assert.equal(v.radius, BODY_RADIUS);
   assert.equal(BODY_RADIUS, 14);
   assert.deepEqual(v.webContents.loaded, ['https://y.qq.com/']);

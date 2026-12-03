@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -8,6 +8,15 @@ const { createSheetHost } = require('./embeddedSheet.cjs');
 const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
 const { resolveUserDataDir, testUserDataDirOf } = require('./userDataLocation.cjs');
 const { createUpdater } = require('./updater.cjs');
+const { createFileLogger, mirrorConsole } = require('./logger.cjs');
+const {
+  isAllowedExternalUrl,
+  describeUrl,
+  resolveDevUrl,
+  isAppNavigation,
+  classifyShortcut,
+  createCrashGuard,
+} = require('./securityPolicy.cjs');
 
 // 用户数据目录固定为 <appData>/Lyrae，首次启动从旧的 music-nebula 搬过来（见 userDataLocation.cjs）。
 // 已经有人显式指定过数据目录时尊重它，不搬也不改：命令行 --user-data-dir（资料副本测试），
@@ -38,6 +47,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   return;
 }
+
+// 日志文件（E10）：必须在 userData 确定、拿到单实例锁之后；从这里起 console.log / info / warn / error 同时写
+// <userData>/logs/main.log（5MB 轮转、保留 3 份、写入前脱敏，见 logger.cjs）。
+const logger = createFileLogger({ dir: path.join(app.getPath('userData'), 'logs'), name: 'main.log' });
+mirrorConsole(logger);
+process.on('uncaughtExceptionMonitor', (err, origin) => logger.write('ERROR', `[主进程] 未捕获异常（${origin}）：${err && err.stack ? err.stack : err}`));
+console.log(
+  `[启动] Lyrae ${app.getVersion()} electron=${process.versions.electron} ${process.platform}-${process.arch} packaged=${app.isPackaged} userData=${app.getPath('userData')}`,
+);
 
 // 后端统一出口（esbuild 打包产物，见 package.json build:main）
 const {
@@ -114,7 +132,8 @@ protocol.registerSchemesAsPrivileged([
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
-const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+// 开发服务器地址只在开发版生效；正式包忽略环境变量 VITE_DEV_SERVER_URL（见 securityPolicy.cjs）
+const DEV_URL = resolveDevUrl(process.env, app.isPackaged);
 /** 主窗口引用（供子窗口回传背景设置）。 */
 let mainWindow = null;
 // 又启动了一次天琴：把已有窗口恢复并拉到前面（第二个进程已在上面自己退出）
@@ -300,6 +319,7 @@ function createKugouLoginWindow(cookies, kugouLogin) {
         partition,
         contextIsolation: true,
         nodeIntegration: false,
+        spellcheck: false,
       },
     });
     win.setTitle('酷狗音乐登录（官方页面）');
@@ -505,6 +525,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      spellcheck: false,
     },
   });
   mainWindow = win;
@@ -540,9 +561,68 @@ function createWindow() {
     if (from.startsWith('wpweb:') && !String(event.url).startsWith('wpweb:')) event.preventDefault();
   });
 
+  // 渲染层的 console.warn / console.error（含未捕获异常）转一份到主进程日志；info / debug 不收
+  win.webContents.on('console-message', (event) => {
+    const level = event.level;
+    if (level !== 'warning' && level !== 'error') return;
+    const where = event.sourceId ? ` (${String(event.sourceId).split(/[\/]/).pop()}:${event.lineNumber})` : '';
+    logger.write(level === 'error' ? 'ERROR' : 'WARN', `[渲染层] ${event.message}${where}`);
+  });
+
+  // 主窗口主框架只许停在应用自己的页面：拖一个文件 / 链接进窗口会触发导航，不拦就白屏
+  const indexHtmlPath = path.join(__dirname, '../dist/index.html');
+  win.webContents.on('will-navigate', (event) => {
+    if (isAppNavigation(event.url, { devUrl: DEV_URL, indexHtmlPath })) return;
+    event.preventDefault();
+    console.warn(`[导航] 拦截主窗口离开应用页面：${describeUrl(event.url)}`);
+  });
+
+  // 渲染进程崩溃：记日志并自动重载一次；60 秒内第二次就不再重载，免得循环崩溃
+  const crashGuard = createCrashGuard();
+  win.webContents.on('render-process-gone', (_event, details) => {
+    const decision = crashGuard.decide(details.reason);
+    if (decision === 'ignore') return;
+    console.error(`[渲染进程] 异常退出 reason=${details.reason} exitCode=${details.exitCode}`);
+    if (decision === 'give-up') {
+      console.error('[渲染进程] 60 秒内再次崩溃，不再自动重载');
+      return;
+    }
+    console.warn('[渲染进程] 自动重载一次');
+    if (!win.isDestroyed()) win.webContents.reload();
+  });
+
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isAllowedExternalUrl(url)) void Promise.resolve(shell.openExternal(url)).catch(() => {});
+    else console.warn(`[外链] 拒绝窗口打开的地址：${describeUrl(url)}`);
     return { action: 'deny' };
+  });
+}
+
+/**
+ * 默认菜单和快捷键（E4）：
+ * - Windows / Linux 没有菜单栏；Mac 只留最简系统菜单（应用 / 编辑 / 窗口），Cmd+C / V / X / A / Z / Q / W / M 靠它。
+ * - 正式包吞掉刷新（Ctrl+R、Ctrl+Shift+R、F5）和开发者工具（Ctrl+Shift+I、F12）；输入框里的复制粘贴等不受影响。
+ * - 去掉菜单后开发版就没有「查看」菜单了，刷新和开发者工具改由这里直接提供。
+ */
+function setupMenuAndShortcuts() {
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      const action = classifyShortcut(input);
+      if (!action) return;
+      if (app.isPackaged) {
+        event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      if (action === 'devtools') contents.toggleDevTools();
+      else if (action === 'hard-reload') contents.reloadIgnoringCache();
+      else contents.reload();
+    });
   });
 }
 
@@ -669,6 +749,7 @@ async function handleOpenLocalDirectory() {
 }
 
 app.whenReady().then(async () => {
+  setupMenuAndShortcuts();
   // Cookie/Token 安全落在应用用户数据目录，按平台隔离持久化
   setCookieDataDir(app.getPath('userData'));
   primeNcmApi();
@@ -915,11 +996,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('nebula:update:install', (event) => fromMainWindow(event) && updater.quitAndInstall());
   ipcMain.handle('nebula:update:open-download', (event) => fromMainWindow(event) && updater.openDownload());
   app.once('before-quit', () => updater.dispose());
+  // 只放行 http / https / mailto（file: / ms-settings: / search-ms: 等会让系统直接打开本机的东西）
   ipcMain.handle('nebula:open-external', (_event, payload) => {
     const url = String(payload?.url ?? '');
-    if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^(javascript|data):/i.test(url)) {
-      return shell.openExternal(url);
-    }
+    if (isAllowedExternalUrl(url)) return shell.openExternal(url);
+    console.warn(`[外链] 拒绝打开：${describeUrl(url)}`);
     return false;
   });
   setupRequestInterception();

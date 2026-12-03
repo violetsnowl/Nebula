@@ -129,7 +129,7 @@ await test('懒创建：创建引擎不建视图；第一次调用才建，分�
   await engine.call({ path: '/v1/me/storefront' });
   assert.equal(state.views.length, 1, '只建一个');
   const v = state.views[0];
-  assert.deepEqual(v.opts, { webPreferences: { partition: 'persist:applemusic-login', contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  assert.deepEqual(v.opts, { webPreferences: { partition: 'persist:applemusic-login', contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false } });
   assert.equal(PARTITION, 'persist:applemusic-login');
   assert.deepEqual(state.uaSet, [CLEAN_UA]);
   assert.ok(!/Electron|music-nebula/.test(state.uaSet[0]));

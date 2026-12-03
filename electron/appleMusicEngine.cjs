@@ -329,6 +329,7 @@ function createAppleMusicEngine({ WebContentsView, session, sheetHost, userAgent
         nodeIntegration: false,
         sandbox: true,
         backgroundThrottling: false,
+        spellcheck: false,
       },
     });
     const wc = view.webContents;

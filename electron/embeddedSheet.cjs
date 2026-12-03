@@ -156,7 +156,7 @@ function createSheetHost({ WebContentsView, ipcMain, getMainWindow }) {
     else if (opts.webContents) view = new WebContentsView({ webContents: opts.webContents });
     else {
       view = new WebContentsView({
-        webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
+        webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
       });
     }
     const wc = view.webContents;

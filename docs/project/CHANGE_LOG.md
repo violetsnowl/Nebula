@@ -6,6 +6,39 @@
 
 ---
 
+## #395 — 2026-12-03 — 原生化第 1 批 · 安全加固与日志（E4 / E5 / E6 / E7 / E8 / E10 / E11）
+
+- 起因：#394 清单里不涉及新视觉的工程项。这一提交做安全加固和日志，不加任何可见元素。
+- 改动点：
+  - 新增 `electron/securityPolicy.cjs`（纯函数，可单测）：外链白名单、主窗口允许的导航、快捷键归类、崩溃重载节流、开发地址解析。
+  - **E5 拼写检查**：主窗口、酷狗登录窗口、内嵌弹窗视图、Apple Music 引擎视图、汽水签名引擎视图的 `webPreferences` 都加 `spellcheck: false`。
+  - **E6 拖文件进窗口**：主窗口 `will-navigate` 只放行 `dist/index.html`（查询串、哈希随意）和开发服务器同源，其余 `preventDefault` 并记日志。网页壁纸 iframe 的 `will-frame-navigate` 规则没动。
+  - **E7 外链白名单**：`nebula:open-external` 和主窗口 `setWindowOpenHandler` 只放行 `http:` / `https:` / `mailto:`，其余拒绝并记日志（日志只留协议和主机，不记路径和查询串）。渲染层唯一的外链调用是 YouTube Music 设备码授权页（https），不受影响。
+  - **E8 开发开关**：`VITE_DEV_SERVER_URL` 只在 `!app.isPackaged` 时读，正式包忽略。其余开关审计结果见下。
+  - **E11 渲染进程崩溃**：主窗口 `render-process-gone`（reason 不是 `clean-exit`）记日志并自动 `reload()` 一次；60 秒内第二次不再重载，只记日志。
+  - **E4 默认菜单与快捷键**：Windows / Linux `Menu.setApplicationMenu(null)`；Mac 设最简菜单（appMenu / editMenu / windowMenu）。所有 webContents 的 `before-input-event` 里：正式包吞掉 Ctrl/Cmd+R、Ctrl+Shift+R、F5、Ctrl+Shift+I、Cmd+Alt+I、F12；开发版去掉菜单后由这里直接提供刷新和开发者工具。输入框里的复制粘贴等不受影响，F11 全屏本来就只在菜单里，随菜单一起没有了。
+  - **E10 日志**：新增 `electron/logger.cjs`。主进程 `console.log / info / warn / error` 同时写 `<userData>/logs/main.log`：带本地时间戳和级别，单文件 5MB 轮转，共保留 3 份（`main.log`、`.1`、`.2`），写入前统一脱敏（Cookie / Set-Cookie / Authorization 整行、Bearer、JWT、`token` / `password` / `secret` / `sid` / `musickey` 等字段的值），写不进去静默放弃。启动时记一行版本、系统、是否打包、资料目录。主进程未捕获异常经 `uncaughtExceptionMonitor` 记录（不改变原有处理方式）。渲染层只收 `console.warn` / `console.error`（含未捕获异常）转进同一份日志。不引入依赖，没有界面入口。
+- E8 开关审计（`electron/`、`src/main`）：
+  - `VITE_DEV_SERVER_URL`：正式包忽略（见上）。
+  - `NEBULA_DATA_DIR`（`src/main/cookieStore.ts`）：只是 Node 环境（测试脚本）下的默认资料目录，Electron 主进程启动时一律用 `setCookieDataDir(userData)` 覆盖，保留。
+  - `SPOTIFY_CLIENT_ID`：Spotify 公开的 PKCE 客户端 ID，不是机密，只能让授权走另一个应用，换不到我们的令牌，保留（想自备 ID 的用户有用）。
+  - `NEBULA_HWND` / `NEBULA_X` / `NEBULA_Y` / `NEBULA_WE_EXE`：主进程自己写给子进程（PowerShell）的参数，不读外部值，保留。
+  - `ProgramFiles` / `ProgramFiles(x86)`：系统变量，只用来找 Steam 目录，保留。
+  - 命令行 `--user-data-dir`：Electron 原生开关，测试和资料副本用，保留（测试包写死目录时它被忽略）。
+  - 命令行 `--update-feed=`：#392 已限定只认 `127.0.0.1` / `localhost` 回环地址，保留。
+  - Electron / Node 层面的 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`、`--inspect`：留给 E9 的熔断。
+- 日志里会打到敏感信息的地方（审计结果）：现有所有 `console.*` 已经是「只写固定文字」，没有任何一处打印请求头、Cookie 或令牌的值（登录相关日志只写「长度」「字段」之类的字样本身，数值都没打）。剩下的风险是 `err.message` 原样透传的几处（各适配器的「搜索失败」「歌单获取失败」、更新、Spotify）：库的错误信息理论上可能带地址。所以日志层统一脱敏兜底，不依赖各处自觉。
+- 验证：
+  - `scripts/native-regression.cjs`（接进 `qa:backend`）：外链白名单（拒 file / ms-settings / javascript / search-ms / data / 无协议，放行 https / mailto）、导航判断、快捷键归类、崩溃节流、开发地址、日志脱敏 / 轮转 / 写不进去，12 项。
+  - 开发版（隔离资料目录）实测：应用菜单为空；`nebula:open-external` 给 file / ms-settings / javascript / search-ms / 无协议全被拒，https 和 mailto 放行；`window.open` 同；脚本 `location.href` 跳 file: 和 https: 都被拦、主窗口不动；用真实的系统鼠标从另一个窗口拖文件、拖链接进主窗口，主窗口不跳走（Electron 本身 `navigateOnDragDrop` 默认就是 false，所以拖放并不会触发导航，`will-navigate` 守卫是兜底，对照实验里摘掉守卫拖放也不跳）；`forcefullyCrashRenderer()` 第一次自动重载、页面恢复，紧接着第二次不再重载；输入框 Ctrl+A / X / V / Z / C 照常；真实键盘按 F5 / Ctrl+R / Ctrl+Shift+R 刷新、F12 / Ctrl+Shift+I 开开发者工具（开发版保留）。
+  - `pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron` 全绿（两条既有回归里断言 `webPreferences` 全等的地方补了 `spellcheck: false`）。
+- 遗留与风险：
+  - Mac 的菜单分支只能静态检查，没有 Mac 实测。
+  - 正式包里 Ctrl+R 等快捷键被吞这一条，要等安装后冒烟（后续提交）才能在安装版上实测。
+  - 渲染层每次加载会有一条 Electron 自己的 `Failed to construct 'URL'`（`renderer_init`）错误，基线版本就有，现在会进日志，不影响功能，没处理。
+
+---
+
 ## #394 — 2026-12-03 — 原生软件化清单：打包成正式软件后的差异项一次定下来
 
 - 起因：用户问起「点 × 之后怎样」「Windows 媒体浮窗能不能控制」，并发现主窗口还是系统标题栏。用户要求趁现在把开发版能凑合、做成正式软件就露馅的差异项全部翻出来定下来。

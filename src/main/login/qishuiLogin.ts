@@ -237,6 +237,7 @@ export class QishuiLogin {
         sandbox: true,
         webSecurity: false,
         backgroundThrottling: false,
+        spellcheck: false,
       },
     });
     this.view.webContents.setUserAgent(UA);
