@@ -6,6 +6,24 @@
 
 ---
 
+## #386 — 2026-12-03 — 对外品牌改名为天琴 / Lyrae，用户数据目录固定为 Lyrae 并自动搬迁
+
+- 目标：发布第 0 步定的对外品牌落地。只改用户看得到的名字；内部代号 Nebula、`NEBULA_*` 环境变量、`music-nebula.*` 本地存储键、冻结设计文档一律不动。
+- 改动点：
+  - `package.json`：`name` 改为 `lyrae`，新增 `productName: "Lyrae"`。
+  - 界面文字：`index.html` 窗口标题改为「天琴」；关于页（`AccountDock.tsx`）改为「天琴 Lyrae v0.1.0」；Spotify 授权回调页改为「回到天琴」（`electron/main.cjs`）；README 标题改为「天琴 · Lyrae」（正文留到第 2 步重写）。
+  - 用户数据目录：新增 `electron/userDataLocation.cjs`，`main.cjs` 启动最前面把 userData 固定为 `<appData>/Lyrae`，从此和产品名脱钩。第一次启动新版时，把旧的 `<appData>/music-nebula` 整个改名搬过去（在 app ready 之前做，这时还没有文件锁；cookie 的 DPAPI 密钥随 Local State 一起走）。规则：新旧目录都在时用新的、旧的不动不合并；搬迁失败（比如旧版还开着）就本次继续用旧目录，下次再试。
+  - 显式指定过数据目录时不搬、不改：命令行 `--user-data-dir`，或测试启动器在加载 `main.cjs` 前已经 `setPath('userData')`（`electron-regression`、`perf-launch`）。这一条是复核时补的，否则跑测试会把真实资料搬走。
+  - 回归：新增 `scripts/userdata-location-regression.cjs`（5 项，全部在系统临时目录里造假目录），接入 `qa:backend`。
+- 验证：`pnpm build`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`（含新增 5 项）、`pnpm qa:electron`（`isolatedProfile: true`）全绿。跑完后真实的 `%APPDATA%\music-nebula` 原样在、未被搬动。用 Electron 实测「是否显式指定过」的判断：默认时为真，`setPath` 之后为假。
+- 遗留与风险：
+  - 用户下次 `pnpm desktop` 时会真实搬迁一次。搬迁前已把整个目录完整备份到 `E:\lyrae-backup\music-nebula-20261203`（2745 个文件，546 MB，0 失败）。
+  - 开发版任务栏分组和右键菜单名仍属于 Electron 本体，要到打包时设 appId 才换。
+  - 关于页的版本号仍是写死的 `v0.1.0`，第 1 步做版本管理时改成从 `package.json` 读取。
+  - 汽水请求的 User-Agent `MusicNebula/1.0` 属内部标识，未改。
+
+---
+
 ## #385 — 2026-12-03 — 仓库止血：私人文档移出公开仓库、清掉本机绝对路径
 
 - 目标：落实发布第 0 步仓库体检的止血项。仓库一直公开，但用户要求按「从未公开」处理；历史清洗留到对外宣传前一次做完。

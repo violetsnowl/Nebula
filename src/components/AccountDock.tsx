@@ -2382,7 +2382,7 @@ export const AccountDock = memo(function AccountDock({
       <p className="rp-foot">
         下次打开会回到这次的歌单和正在播放的歌
         <br />
-        Music Nebula v0.1.0
+        天琴 Lyrae v0.1.0
       </p>
     </>
   );

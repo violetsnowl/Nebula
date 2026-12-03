@@ -6,6 +6,18 @@ const http = require('http');
 const { pathToFileURL } = require('url');
 const { createSheetHost } = require('./embeddedSheet.cjs');
 const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
+const { resolveUserDataDir } = require('./userDataLocation.cjs');
+
+// 用户数据目录固定为 <appData>/Lyrae，首次启动从旧的 music-nebula 搬过来（见 userDataLocation.cjs）。
+// 已经有人显式指定过数据目录时尊重它，不搬也不改：命令行 --user-data-dir（资料副本测试），
+// 或测试启动器在 require 本文件之前 app.setPath('userData', …)（electron-regression、perf-launch）。
+// 否则测试会把真实的 %APPDATA%\music-nebula 搬走。
+const userDataIsDefault =
+  path.resolve(app.getPath('userData')) === path.resolve(app.getPath('appData'), app.getName());
+if (!app.commandLine.hasSwitch('user-data-dir') && userDataIsDefault) {
+  const loc = resolveUserDataDir(app.getPath('appData'), (msg) => console.log(`[数据目录] ${msg}`));
+  app.setPath('userData', loc.dir);
+}
 
 // 后端统一出口（esbuild 打包产物，见 package.json build:main）
 const {
@@ -136,7 +148,7 @@ function createSpotifyOAuth(cookies) {
           const code = url.searchParams.get('code');
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           if (!code || exchanging) {
-            res.end(page(code ? '正在完成 Spotify 登录，请稍候…' : '授权未完成，请回到 Music Nebula 重试。'));
+            res.end(page(code ? '正在完成 Spotify 登录，请稍候…' : '授权未完成，请回到天琴重试。'));
             if (!code) finish(false);
             return;
           }
@@ -157,16 +169,16 @@ function createSpotifyOAuth(cookies) {
             const tok = await tokenRes.json();
             if (tok.access_token) {
               cookies.set('spotify', tok.access_token, tok.refresh_token ?? '', 'Spotify');
-              res.end(page('Spotify 已授权，可以回到 Music Nebula 了。'));
+              res.end(page('Spotify 已授权，可以回到天琴了。'));
               finish(true);
             } else {
               console.warn('[Spotify] 换取令牌失败：', tok.error || tokenRes.status);
-              res.end(page('授权未完成，请回到 Music Nebula 重试。'));
+              res.end(page('授权未完成，请回到天琴重试。'));
               finish(false);
             }
           } catch (err) {
             console.warn('[Spotify] 换取令牌请求失败：', err instanceof Error ? err.message : '');
-            res.end(page('授权未完成，请回到 Music Nebula 重试。'));
+            res.end(page('授权未完成，请回到天琴重试。'));
             finish(false);
           }
         });

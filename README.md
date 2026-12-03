@@ -1,4 +1,4 @@
-# Music Nebula · 音乐星云
+# 天琴 · Lyrae
 
 > **A visual music player where music becomes space.**
 > Electron + React 的桌面端 3D 音乐星云播放器 —— 音乐改变空间，空间表达音乐。
