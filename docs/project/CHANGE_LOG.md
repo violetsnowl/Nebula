@@ -6,6 +6,20 @@
 
 ---
 
+## #383 — 2026-12-02 — 网易云接口库升到 4.41.1，接网易云风格日推
+
+- 目标：用户定在 #382 之后升级网易云接口库，接上需要 4.41 xeapi 通道的「风格日推」（网易云按账号已选曲风每天另给 30 首）。
+- 改动点：
+  - 依赖：`@neteasecloudmusicapienhanced/api` 4.40.0 → 4.41.1（`package.json` 精确版本、`pnpm-lock.yaml`）。
+  - `src/main/ncm/ncmApi.ts`：启动时跳过库初始化的条件，除 `anonymous_token` 不到 24 小时外，还要求系统临时目录里已有 `xeapi_public_key`；否则新装或清过临时目录的机器调 xeapi 接口会报「xeapi public key is missing」。
+  - 新增有界来源 `netease-style`（`recommendationProviders.ts` 的 `mapNeteaseStyleDaily`、`recommendationSnapshots.ts`）：`recommend_category_songs` 读账号已选风格的 30 首，存成一张内联列表，名字带风格（如「风格日推 · 民谣 / R&B」）；只读，不调 `recommend_category_set`。前端 `useRecommendedPlaylists.ts` 把它归「日推类」，排在每日推荐之后。
+  - 回归：`recommendation-sources-regression.mjs` 加一项（映射、名字带风格、没歌不出列表），共 12 项。
+  - 文档：`PLATFORM_MATRIX.md`、`RECOMMEND_FLOW.md`（§2、来源说明、§7.5）、`NOTES.md`「网易云接口库 4.41 与 xeapi 通道」、`CONTEXT_SNAPSHOT.md`。
+- 验证：`pnpm build`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend` 全绿。资料副本实测（测完已删，不取播放地址）：风格日推 30 首（账号风格「民谣 / R&B」）；升级回归抽查登录状态、我的歌单、歌单曲目、逐字歌词、评论、歌曲详情、搜索、日推、私人 FM、FM 熟悉模式、风格日推 11 项全部正常。
+- 遗留：待用户桌面验收——歌单面板底部出现「风格日推」，网易云日常播放、歌词、评论照旧。
+
+---
+
 ## #382 — 2026-12-02 — 星流来源弹层加「模式 / 场景」选择器
 
 - 目标：#380 把星流扩到七家后每家只有一个默认流。用户要求加模式选择（不出样张，由主对话定设计）。网易云私人 FM、汽水私人 FM、酷狗猜你喜欢加模式 / 场景，其余平台不变。参数与中文叫法对照 Folia（AGPL-3.0，只借参数与叫法，代码自写）。由 implementer 子代理实现，主对话定设计并复核。

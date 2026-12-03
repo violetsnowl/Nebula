@@ -8,7 +8,7 @@ import type {
 } from '../../main/services/recommendationSnapshots';
 
 export const PLATFORM_RECOMMENDATION_SOURCES: Partial<Record<string, readonly ConstellationSource[]>> = {
-  netease: ['netease-daily', 'netease-rank', 'netease-playlists', 'netease-home'],
+  netease: ['netease-daily', 'netease-style', 'netease-rank', 'netease-playlists', 'netease-home'],
   qq: ['qq-daily', 'qq-foryou', 'qq-rank', 'qq-radar', 'qq-playlists'],
   kugou: ['kugou-daily', 'kugou-rank', 'kugou-cards'],
   bodian: ['bodian-discover', 'bodian-featured'],
@@ -20,7 +20,7 @@ const DAILY_SOURCES = new Set<ConstellationSource>(['netease-daily', 'qq-daily',
 
 /** 分组内的排序：日推类 → 个人排行类 → 个性化推荐歌单 → 编辑精选；同类保持平台与平台返回的顺序。 */
 const SOURCE_CATEGORY: Record<ConstellationSource, 0 | 1 | 2 | 3> = {
-  'netease-daily': 0, 'qq-daily': 0, 'qq-foryou': 0, 'kugou-daily': 0,
+  'netease-daily': 0, 'netease-style': 0, 'qq-daily': 0, 'qq-foryou': 0, 'kugou-daily': 0,
   'netease-rank': 1, 'qq-rank': 1, 'kugou-rank': 1,
   'netease-playlists': 2, 'netease-home': 2, 'qq-radar': 2, 'qq-playlists': 2, 'kugou-cards': 2,
   'bodian-discover': 2, 'spotify-made': 2, 'applemusic-mixes': 2,

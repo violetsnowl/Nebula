@@ -339,6 +339,11 @@
 - **河流键要稳**：`FlowRiver` 以 `view.riverKey` 作 React `key`，会话 id 变化会让整条河流重挂。换模式新开的会话沿用旧会话的河流键（`Session.riverKey`），否则换模式会闪一下。
 - **前端选择偏好只存模式 id + 场景名**（`music-nebula.flow-modes`）：汽水场景名来自平台目录，不在内置清单里，存下名字才能在目录还没读到时给胶囊写「汽水私人 FM · 驾车」。
 
+### 网易云接口库 4.41 与 xeapi 通道（#383，2026-12-02）
+
+- `@neteasecloudmusicapienhanced/api` 4.41 起部分新接口（风格日推 `recommend_category_songs` 等）走 xeapi 通道，请求前要有系统临时目录里的 `xeapi_public_key`（库的 `generateConfig` 领取，接口 `/api/bsr/sk/get`）。我们的 `ncmApi.ts` 为了省启动时间，`anonymous_token` 不到 24 小时就跳过初始化——现在跳过条件还要求 `xeapi_public_key` 存在，否则新装或清过临时目录的机器会报「xeapi public key is missing」。
+- 升级时用资料副本抽查了登录状态、我的歌单、歌单曲目、逐字歌词、评论、歌曲详情、搜索、日推、私人 FM、FM 熟悉模式、风格日推共 11 项，全部正常；没调取播放地址。
+
 ### Wallpaper Engine 实时场景（2026-11-29，#335–#337）
 
 - **WE 命令行不接受负坐标**：`-playInWindow` 时 `-x / -y` 给负数，窗口会被放到 (0, 0)。要放到屏幕外，只能等窗口出来后自己 `SetWindowPos`。完全移出屏幕可能被 WE 判为不可见而停渲染，所以只留 1 像素（#336）。

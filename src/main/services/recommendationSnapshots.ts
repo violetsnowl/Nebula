@@ -5,7 +5,7 @@ import type { CookieStore } from '../cookieStore';
 import type { PlaylistSummary, Track } from '../types';
 
 export const constellationSources = {
-  'netease-daily': 'netease', 'netease-playlists': 'netease', 'netease-home': 'netease', 'netease-rank': 'netease',
+  'netease-daily': 'netease', 'netease-playlists': 'netease', 'netease-home': 'netease', 'netease-rank': 'netease', 'netease-style': 'netease',
   'qq-daily': 'qq', 'qq-foryou': 'qq', 'qq-radar': 'qq', 'qq-playlists': 'qq', 'qq-rank': 'qq',
   'kugou-daily': 'kugou', 'kugou-cards': 'kugou', 'kugou-rank': 'kugou',
   'bodian-discover': 'bodian', 'bodian-featured': 'bodian',

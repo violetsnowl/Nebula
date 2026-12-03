@@ -64,10 +64,12 @@ function ensureBoot(): Promise<void> {
   if (!bootPromise) {
     // 库在加载 request.js 时读取已有匿名 token；新进程无需再等一次注册和公钥刷新。
     // 过期/不存在的配置仍走原初始化，不能用固定匿名 token 替代。
+    // 4.41 起 xeapi 通道（风格日推等）要先领公钥，存在同目录的 xeapi_public_key；没有它也得走一次初始化（#383）。
     try {
       const stat = fs.statSync(path.join(os.tmpdir(), 'anonymous_token'));
-      if (stat.size > 0 && Date.now() - stat.mtimeMs < 24 * 3600_000) return bootPromise = Promise.resolve();
-    } catch { /* 第一次启动 */ }
+      const xeapiKey = fs.statSync(path.join(os.tmpdir(), 'xeapi_public_key'));
+      if (stat.size > 0 && xeapiKey.size > 0 && Date.now() - stat.mtimeMs < 24 * 3600_000) return bootPromise = Promise.resolve();
+    } catch { /* 第一次启动，或升级到 4.41 后还没有 xeapi 公钥 */ }
     bootPromise = withRequestScope(5000, bootstrap, { detached: true }).catch(() => {
       bootPromise = null;
     });

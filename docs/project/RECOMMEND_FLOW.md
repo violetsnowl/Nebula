@@ -18,7 +18,7 @@
 
 | 平台 | 日推/推荐歌单 | 推荐流 |
 |---|---|---|
-| 网易云 | 日推和个性歌单摘要保持接入；对照 Folia 补首页货架歌单（`homepage_block_page`，2 页，实测 24 张）与听歌排行（`user_record`，本周 / 全部各 100 首）。风格日推（`/api/homepage/category/daily/song/list`）要 xeapi 通道，本库 4.40.0 没有，不接。 | 私人 FM 保持接入。 |
+| 网易云 | 日推和个性歌单摘要保持接入；对照 Folia 补首页货架歌单（`homepage_block_page`，2 页，实测 24 张）与听歌排行（`user_record`，本周 / 全部各 100 首）。风格日推（`/api/homepage/category/daily/song/list`）要 xeapi 通道；#383 把依赖升到 4.41.1 后已接（`netease-style`，内联曲目，名字带账号选的风格）。 | 私人 FM 保持接入。 |
 | QQ | 当日动态歌单和雷达保持接入；对照 Folia 补歌单广场推荐（`PlaylistSquare/GetRecommendFeed`，实测 60 张）、听歌排行（`ListenReportSvr/GetRank`，周 100 首 / 去年年榜 10 首）与首页 feed「为你打造」货架里的第二张日更歌单「新发风向」（subtype 511，30 首；每日 30 首与 Folia 的 `aiDissInfo` dirid 202 是同一份）。 | 猜你喜欢保持接入。 |
 | 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。对照 Folia 补推荐卡（`youth/v1/song/single_card_recommend`，card 3006/3001/3004/3014/3101/3005，实测 5–6 张各 30 首，空卡跳过）与听歌排行（`listenservice.kugou.com/v2/get_list`，请求通，副本账号无收听记录，行字段未见真数据）。 | 已接（#380）：私人 FM 只发默认取下一批 `action=play`，不带歌曲上报字段，不调反馈动作；副本每批 5 首、两批无重复；详见 §7.5。 |
 | 酷我 | 不接：旧公开精选 200 但无列表样本；Folia 没有酷我模组，无可对照来源。 | 不接：无续拉样本。 |
@@ -44,7 +44,7 @@
 
 **取证约束。** 每轮重复制 `%APPDATA%\music-nebula`（含 `Partitions\applemusic-login`，跳过缓存与锁文件），清掉副本 Spotify 条目后由包装脚本先设 Electron `userData`，再加载 `electron/main.cjs`，Playwright `_electron` 驱动；空白渲染页并关闭探针进程内的启动探活、QQ 自动续期和壁纸清理。按平台串行；单端点 1–2 次；不调取链、不写回、不中途登录或切换正式实例。Apple 初次在本地被桥拒绝（探针入参错误），修正后用新副本才得到上述响应；酷狗首次计数路径错误，第二次从 `song_list` 确认数量。资料不能证明刷新、连续性或许可时保留未知。
 
-**可复核来源：** 对照来源 [Folia（AGPL-3.0，只借接口地址与参数思路，代码自写）](https://github.com/chthollyphile/folia-major) · [QQ 接口与实报](https://github.com/Yyyangshenghao/simple-music/blob/master/docs/qq-music-api.md) · [酷狗模块/接口文档](https://github.com/MakcRe/KuGouMusicApi/tree/main/module) · [酷我精选旧路由](https://github.com/qyhqiu/kuwoMusicApi/blob/master/app/service/recGedan.ts) · [波点产品报道](https://www.geekpark.net/news/293875) · [汽水 App 线索](https://github.com/guowenye/qishui-api/blob/main/src/qishuiClient.js) · [Spotify 2024 接口调整](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) / [2026 开发模式](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) / [平台政策](https://developer.spotify.com/policy) · [YouTube Music 电台资料](https://ytmusicapi.readthedocs.io/en/stable/faq.html) · Apple [推荐](https://developer.apple.com/documentation/applemusicapi/get-multiple-recommendations) / [最近电台](https://developer.apple.com/documentation/applemusicapi/get-recently-played-stations)。网易云以锁定依赖 `@neteasecloudmusicapienhanced/api@4.40.0` 的 `module/` 源码为准。
+**可复核来源：** 对照来源 [Folia（AGPL-3.0，只借接口地址与参数思路，代码自写）](https://github.com/chthollyphile/folia-major) · [QQ 接口与实报](https://github.com/Yyyangshenghao/simple-music/blob/master/docs/qq-music-api.md) · [酷狗模块/接口文档](https://github.com/MakcRe/KuGouMusicApi/tree/main/module) · [酷我精选旧路由](https://github.com/qyhqiu/kuwoMusicApi/blob/master/app/service/recGedan.ts) · [波点产品报道](https://www.geekpark.net/news/293875) · [汽水 App 线索](https://github.com/guowenye/qishui-api/blob/main/src/qishuiClient.js) · [Spotify 2024 接口调整](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) / [2026 开发模式](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) / [平台政策](https://developer.spotify.com/policy) · [YouTube Music 电台资料](https://ytmusicapi.readthedocs.io/en/stable/faq.html) · Apple [推荐](https://developer.apple.com/documentation/applemusicapi/get-multiple-recommendations) / [最近电台](https://developer.apple.com/documentation/applemusicapi/get-recently-played-stations)。网易云以锁定依赖 `@neteasecloudmusicapienhanced/api@4.41.1` 的 `module/` 源码为准（#383 起；此前为 4.40.0）。
 
 ## 3. 接入架构
 
@@ -219,7 +219,7 @@
   - **调研结论**：Folia（chthollyphile/folia-major，AGPL-3.0，只借接口思路）首页的平台推荐歌单来自三处：推荐歌单（QQ 歌单广场 60 张、网易云首页货架、酷狗 6 张推荐卡、波点 Discover、Spotify「为你制作」）、每日 30 首、听歌排行；QQ 的「XX 的每日 30 首」与我们的 `qq-daily` 是同一份，无缺口。
   - **新增来源（均为普通歌单摘要或内联曲目，沿用快照、账号隔离与错误分类）**：`netease-home`、`netease-rank`、`qq-foryou`、`qq-playlists`、`qq-rank`、`kugou-cards`、`kugou-rank`、`bodian-discover`（点开 `discover-N` 才取曲目）、`bodian-featured`、`spotify-made`。快照内容新增 `trackLists` 形状；Spotify 令牌每小时轮换，快照账号键用常量、只在登出时清（换号需先登出）。
   - **前端**：「系统推荐歌单」分组按「日推类 → 个人排行类 → 个性化推荐歌单 → 编辑精选」稳定排序，同类保持平台返回顺序；同一张远端歌单出现在多个来源时只留先到的类别；展示方式不变。
-  - **不接**：网易云风格日推（需升级 NCM 到 4.41 的 xeapi 通道）、QQ 首页 feed 里每次都变的 500/10014/0 私荐卡、各平台公开榜单、YouTube Music（需网页登录 cookie）。
+  - **不接**：~~网易云风格日推~~（#383 已接）、QQ 首页 feed 里每次都变的 500/10014/0 私荐卡、各平台公开榜单、YouTube Music（需网页登录 cookie）。
   - **实测数（用户资料副本，2026-12-02）**：QQ 歌单广场 60、听歌排行周 100 / 年榜 10、新发风向 1×30；网易云首页货架 24、听歌排行 100+100；酷狗推荐卡 5–6 张各 30；酷狗排行请求通但账号无记录；波点 Discover 4 张各 30、最热 8 张。Spotify 未实测。
   - **用户验收与拍板（2026-12-02，#379）**：Spotify「为你制作」全部出现、酷狗推荐卡可播放，其余来源验收通过。定：各平台推荐歌单**不截断**；QQ「新发风向」留；波点最热歌单留；Spotify 不登出换号时旧快照最长留到次日 06:00，接受。酷我、汽水仍是 0 张系统歌单（Folia 也没有：它没有酷我模组，汽水的「推荐」是车机电台场景卡，属于无界）。
   - **无界星流的后续空间（Folia 对照；汽水 / 酷狗 / Spotify / YouTube Music 四家的默认流已接，见下条；各家模式与场景选择器见本节最后一条 #382）**：Folia 的私人 FM 覆盖网易云（另有约 30 个心情 / 场景 / 曲风模式）、QQ、酷狗（`personal_fm`，我们 #338 因 `play` 动作未证无副作用没接）、波点、汽水（车机协议 `feed` 队列 `fm`，带熟悉 / 探索 / 场景模式，我们已有车机授权）、Spotify（用「喜欢的歌」做种子拼单曲电台）、YouTube Music（单曲电台）。另有酷狗「历史日推」可作有界来源。
@@ -238,4 +238,4 @@
   - **后端**：`FlowProvider.pull(cookie, options?)`、`FlowProvider.scenes?`；会话按来源 + 账号 + 模式区分；选项统一在 `src/lib/recommendation/flowModes.ts` 校验（主进程与前端共用的清单与规整函数，非法一律 `invalid-mode`）；汽水车机适配器 `fetchFeedItems` 多一个 `{scene, preference, selectedAt}` 参数、新增 `fetchFeedModes()`；酷狗 `readKugouPersonalFm` 多一个 `options`。
   - **实测（用户资料副本，2026-12-02，每端点 1–2 次，平台串行，不取播放地址、不调反馈写接口）**：网易云默认 3 + 3 首、熟悉 3 + 2 首、探索 3 首、场景·说唱 3 + 3 首（歌手 / 曲名看着偏说唱 / 嘻哈，未逐首核对），与默认流第一批均无重叠；汽水场景目录 1 组「场景音乐」共 45 个（图书馆 / 驾车 / 通勤必听 / 深夜 EMO / DJ模式 / 助眠模式 / 动感健身 / 抖音漫游…），默认 / 熟悉 / 探索 / 场景·图书馆各一次，每批会话交 8 首，与默认流第一批均无重叠，场景·图书馆的歌手 / 曲名看着偏轻音乐 / 咖啡馆 BGM（未逐首核对）；酷狗推荐 5 + 5 首、小众 5 + 5 首，与默认流第一批无重叠，两批间亦无重复。熟悉 / 探索 / 小众是否「名副其实」只凭曲名无法判断，需用户耳听验收。
   - **未决 / 注意**：新会话读取要等旧会话在途读取结束（同平台单飞），极端情况下换模式要等上游超时（8–12 秒）；换模式后新批次可能含刚放过的那首。
-
+- #383（2026-12-02 网易云接口库升到 4.41.1 并接风格日推）：`@neteasecloudmusicapienhanced/api` 4.40.0 → 4.41.1；新增有界来源 `netease-style`（`recommend_category_songs`，xeapi 通道，只读账号已选风格，不调 `recommend_category_set`），归「日推类」排在每日推荐之后，名字形如「风格日推 · 民谣 / R&B」。`ncmApi.ts` 的启动跳过条件加上 `xeapi_public_key` 必须存在。

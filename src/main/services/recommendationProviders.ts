@@ -106,6 +106,15 @@ export function mapNeteaseHomePlaylists(blocks: unknown): PlaylistSummary[] {
   });
 }
 
+/** 风格日推的答复 → 一张内联曲目列表，名字带上账号选的风格（如「风格日推 · 民谣 / R&B」）。导出给回归用。 */
+export function mapNeteaseStyleDaily(data: unknown): ConstellationTrackList[] {
+  const raw = (data ?? {}) as { dailySongs?: unknown; tags?: { tagVOList?: unknown } };
+  const list = tracks(raw.dailySongs, row => mapNeteaseRecommendation(row));
+  const tags = rows(raw.tags?.tagVOList).map(tag => cleanMetadataText(tag?.tagName)).filter(Boolean);
+  const name = tags.length ? `风格日推 · ${tags.join(' / ')}` : '风格日推';
+  return list.length ? [{ id: 'style', name, cover: list.find(track => track.cover)?.cover ?? '', tracks: list }] : [];
+}
+
 const rankList = (id: string, name: string, tracks: Track[]): ConstellationTrackList[] =>
   tracks.length ? [{ id, name, cover: tracks.find(track => track.cover)?.cover ?? '', tracks }] : [];
 
@@ -163,6 +172,12 @@ export function createConstellationReader(http: HttpClient, apple?: AppleMusicCl
       const name = cleanMetadataText(data?.dirinfo?.title).replace(/^的/, '');
       const cover = String(data?.dirinfo?.picurl ?? '').replace(/^http:/, 'https:');
       return { kind: 'playlists', playlists: name ? [{ id, name, cover, trackCount: Number(data?.dirinfo?.songnum) || 0 }] : [] };
+    }
+    if (source === 'netease-style') {
+      // 风格日推（#383，NCM 4.41 的 xeapi 通道）：按账号已选的风格每天另给 30 首；只读，不调 recommend_category_set 改风格
+      const { status, body } = await callNcmModule('recommend_category_songs', { cookie });
+      if (status !== 200 || Number(body?.code) !== 200) throw new Error('网易云风格日推暂不可用');
+      return { kind: 'trackLists', lists: mapNeteaseStyleDaily(body?.data) };
     }
     if (source === 'netease-rank') {
       // login_status 的正文没有顶层 code，身份在 data.profile（未登录时 profile 为空）

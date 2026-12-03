@@ -23,11 +23,23 @@ try {
   await test('来源表：新来源都属于有推荐的平台，快照不存空内容', async () => {
     const platforms = new Set(Object.values(api.constellationSources));
     assert.deepEqual([...platforms].sort(), ['applemusic', 'bodian', 'kugou', 'netease', 'qq', 'spotify']);
-    for (const source of ['netease-home', 'netease-rank', 'qq-foryou', 'qq-rank', 'qq-playlists', 'kugou-cards', 'kugou-rank', 'bodian-discover', 'bodian-featured', 'spotify-made']) {
+    for (const source of ['netease-home', 'netease-rank', 'netease-style', 'qq-foryou', 'qq-rank', 'qq-playlists', 'kugou-cards', 'kugou-rank', 'bodian-discover', 'bodian-featured', 'spotify-made']) {
       assert.ok(source in api.constellationSources, source);
     }
     assert.equal(api.constellationSize({ kind: 'trackLists', lists: [{ id: 'a', name: 'a', cover: '', tracks: [] }] }), 0);
     assert.equal(api.constellationSize({ kind: 'trackLists', lists: [{ id: 'a', name: 'a', cover: '', tracks: [{}, {}] }, { id: 'b', name: 'b', cover: '', tracks: [{}] }] }), 3);
+  });
+
+  await test('网易云风格日推（#383）：dailySongs 映射成一张内联列表，名字带账号选的风格；没歌就不出列表', () => {
+    const song = (id, name) => ({ id, name, ar: [{ id: 1, name: '余佳运' }], al: { id: 2, name: '专辑', picUrl: 'http://p1.music.126.net/a.jpg' }, dt: 257272 });
+    const lists = api.mapNeteaseStyleDaily({ dailySongs: [song(11, '九月底'), song(12, '另一首')], tags: { tagVOList: [{ tagName: '民谣' }, { tagName: 'R&B' }] } });
+    assert.equal(lists.length, 1);
+    assert.equal(lists[0].name, '风格日推 · 民谣 / R&B');
+    assert.equal(lists[0].tracks.length, 2);
+    assert.equal(lists[0].tracks[0].title, '九月底');
+    assert.equal(api.mapNeteaseStyleDaily({ dailySongs: [song(13, 'x')] })[0].name, '风格日推');
+    assert.deepEqual(api.mapNeteaseStyleDaily({ dailySongs: [] }), []);
+    assert.deepEqual(api.mapNeteaseStyleDaily(undefined), []);
   });
 
   await test('QQ 歌单广场：只收有 tid 与标题的条目，封面取第一张可用的，重复 tid 只留一次', () => {
