@@ -33,6 +33,11 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
     // 网易云接口库是否需要 unpack 以实测为准（它运行时 require 自己的 module/*.js，asar 支持）。
     asarUnpack: ['node_modules/kuromoji/dict/**'],
 
+    // 应用内更新的地址（写进 resources/app-update.yml，electron-updater 运行时读它）。
+    // 打包脚本调 electron-builder 时用 publish: 'never'：只生成 app-update.yml / latest.yml，不上传；发布是 CI 的事。
+    // electron/updater.cjs 的 DEFAULT_FEED（Mac 读 latest.json 用）必须与这里一致，回归脚本会核对。
+    publish: { provider: 'generic', url: 'https://update.lyrae.top' },
+
     win: {
       target: [{ target: 'nsis', arch: ['x64'] }],
       icon: 'build/icon.ico',

@@ -63,6 +63,15 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
   appVersion: () => ipcRenderer.invoke('nebula:app-version'),
+  updateState: () => ipcRenderer.invoke('nebula:update:state'),
+  onUpdateState: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('nebula:update:changed', listener);
+    return () => ipcRenderer.removeListener('nebula:update:changed', listener);
+  },
+  updateCheck: () => ipcRenderer.invoke('nebula:update:check'),
+  updateInstall: () => ipcRenderer.invoke('nebula:update:install'),
+  updateOpenDownload: () => ipcRenderer.invoke('nebula:update:open-download'),
   wallpaperList: () => ipcRenderer.invoke('nebula:wallpaper:list'),
   wallpaperSet: (id) => ipcRenderer.invoke('nebula:wallpaper:set', { id }),
   wallpaperSaveClip: (id, data) => ipcRenderer.invoke('nebula:wallpaper:save-clip', { id, data }),

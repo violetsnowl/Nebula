@@ -168,6 +168,26 @@
   color: var(--fg-2);
 }
 
+/* 行里只有图标本身可点（不是整行）的动作图标：按钮外观清零，悬停仍是自身提亮 + 放大 1.08，没有底色 / 圆圈 */
+.sd-panel button.act {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sd-panel button.act:hover {
+  transform: scale(1.08);
+  color: var(--fg-2);
+}
+
+.sd-panel button.act[aria-busy='true'] {
+  cursor: default;
+}
+
 .sd-panel .act.is-spin svg {
   animation: act-spin 0.9s linear infinite;
 }

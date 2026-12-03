@@ -6,17 +6,29 @@ const http = require('http');
 const { pathToFileURL } = require('url');
 const { createSheetHost } = require('./embeddedSheet.cjs');
 const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
-const { resolveUserDataDir } = require('./userDataLocation.cjs');
+const { resolveUserDataDir, testUserDataDirOf } = require('./userDataLocation.cjs');
+const { createUpdater } = require('./updater.cjs');
 
 // 用户数据目录固定为 <appData>/Lyrae，首次启动从旧的 music-nebula 搬过来（见 userDataLocation.cjs）。
 // 已经有人显式指定过数据目录时尊重它，不搬也不改：命令行 --user-data-dir（资料副本测试），
 // 或测试启动器在 require 本文件之前 app.setPath('userData', …)（electron-regression、perf-launch）。
 // 否则测试会把真实的 %APPDATA%\music-nebula 搬走。
-const userDataIsDefault =
-  path.resolve(app.getPath('userData')) === path.resolve(app.getPath('appData'), app.getName());
-if (!app.commandLine.hasSwitch('user-data-dir') && userDataIsDefault) {
-  const loc = resolveUserDataDir(app.getPath('appData'), (msg) => console.log(`[数据目录] ${msg}`));
-  app.setPath('userData', loc.dir);
+//
+// 测试包例外：打包脚本用 --test-user-data-dir 打出来的测试包，package.json 里带 lyraeTestUserDataDir，
+// 直接用它、跳过上面所有判断，并且优先于命令行的 --user-data-dir。理由：整包更新完成后，安装器经资源管理器
+// 拉起新版，命令行开关和环境变量都会丢，本机验收更新时只能靠写进包里的目录，新进程才不会落到真实资料上。
+// 正式包的 package.json 绝没有这个字段（打包脚本断言）。
+const testUserDataDir = testUserDataDirOf(require('../package.json'));
+if (testUserDataDir) {
+  app.setPath('userData', testUserDataDir);
+  console.log(`[数据目录] 测试包，固定使用 ${testUserDataDir}`);
+} else {
+  const userDataIsDefault =
+    path.resolve(app.getPath('userData')) === path.resolve(app.getPath('appData'), app.getName());
+  if (!app.commandLine.hasSwitch('user-data-dir') && userDataIsDefault) {
+    const loc = resolveUserDataDir(app.getPath('appData'), (msg) => console.log(`[数据目录] ${msg}`));
+    app.setPath('userData', loc.dir);
+  }
 }
 
 // 单实例锁：锁跟 userData 目录绑定（Windows 上在该目录里建锁），所以必须在上面确定 userData 之后拿；
@@ -889,6 +901,20 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('nebula:open-local-directory', handleOpenLocalDirectory);
   ipcMain.handle('nebula:app-version', () => app.getVersion());
+  // 应用内更新（electron/updater.cjs）：状态变化推给主窗口；「现在重启」「去下载」只认主窗口主框架
+  const updater = createUpdater({
+    app,
+    shell,
+    send: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:update:changed', state);
+    },
+  });
+  const fromMainWindow = (event) => !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.handle('nebula:update:state', () => updater.getState());
+  ipcMain.handle('nebula:update:check', () => updater.check());
+  ipcMain.handle('nebula:update:install', (event) => fromMainWindow(event) && updater.quitAndInstall());
+  ipcMain.handle('nebula:update:open-download', (event) => fromMainWindow(event) && updater.openDownload());
+  app.once('before-quit', () => updater.dispose());
   ipcMain.handle('nebula:open-external', (_event, payload) => {
     const url = String(payload?.url ?? '');
     if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^(javascript|data):/i.test(url)) {
@@ -898,6 +924,7 @@ app.whenReady().then(async () => {
   });
   setupRequestInterception();
   createWindow();
+  updater.start(); // 开发版为 disabled，什么都不做
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

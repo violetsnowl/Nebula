@@ -4,6 +4,7 @@ import { libraryService } from '../../lib/library';
 import { hasDesktopAPI, toBackendTrack, toFrontendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { Track } from '../../lib/catalog';
 import { trackShareLink } from '../../lib/shareLink';
+import { takeUpdateNotice, useUpdateState } from '../../lib/updater';
 
 export interface InfoModalState {
   /** lyrics = 歌词版本页，只在听音空间右栏里出现，没有弹窗呈现。 */
@@ -55,6 +56,12 @@ export function useOverlays() {
     const t = window.setTimeout(() => setModeToast(''), ms);
     return () => window.clearTimeout(t);
   }, [modeToast]);
+  // 新版本的提示（应用内更新）：同一个版本只提一次，用同一个 Toast；入口只有这一处，不加红点 / 角标 / 弹窗
+  const updateState = useUpdateState();
+  useEffect(() => {
+    const text = takeUpdateNotice(updateState);
+    if (text) setModeToast(text);
+  }, [updateState]);
 
   const openContextMenu = useCallback(
     (e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }, track: Track) => {

@@ -6,6 +6,36 @@
 
 ---
 
+## #392 — 2026-12-03 — 发布第 1 步 B：应用内整包更新（本机模拟服务器验通 0.9.0 → 0.9.1）
+
+- 目标：桌面端能自己发现新版、下好、装上。真实更新地址 `https://update.lyrae.top` 还没上线（第 1 步 C），本步只在本机用模拟服务器验通。
+- 改动点：
+  - 依赖：`electron-updater@6.8.12`（electron-builder 26 对应的 `v26` 标签）；根 `package.json` 与 `build/app-deps`（含重新生成的锁文件，只新增 15 个包）版本一致。打包脚本的「不许出现 exe / dll / node」硬检查照常通过，没放宽。
+  - 新增 `electron/updater.cjs`（纯逻辑可单测）：Windows / Linux 用 electron-updater（`autoDownload`、`autoInstallOnAppQuit`，不写 `publisherName`，库的 `verifySignature` 在没有它时直接跳过校验）；Mac 不加载 electron-updater，`fetch` 读 `<地址>/latest.json`（`AbortSignal.timeout(15000)`），有新版进 `manual`；看门狗 60 秒；应用 ready 后 15 秒首查、每 6 小时一次，同一时刻只跑一个检查；开发版 `disabled`；`--update-feed=<url>` 只认 `http://127.0.0.1:<端口>` / `http://localhost:<端口>`（打包版也认，本地模拟验收入口）；出错只 `console.warn('[更新] …')`、状态 `error`，不弹任何对话框；「去下载」只放行 `https://` 且主机为 `lyrae.top` / `update.lyrae.top` / `github.com`，地址取自主进程状态，渲染层传不进来。
+  - `electron/main.cjs` / `preload.cjs`：5 个 IPC（`nebula:update:state` / `check` / `install` / `open-download`，推送通道 `nebula:update:changed`），「现在重启」和「去下载」只认主窗口主框架；`quitAndInstall(true, true)`。
+  - 测试包：`scripts/package-app.mjs` 加 `--version <x.y.z>`（只改暂存目录的版本）和 `--test-user-data-dir <绝对路径>`（必须和 `--version` 同给；往暂存 `package.json` 写 `lyraeTestUserDataDir`；产物到 `lyrae-dist/test-builds/<版本>/`；日志醒目打印「这是测试包」）。参数解析和暂存 `package.json` 拼装拆到 `scripts/package-args.mjs`，没给测试目录时断言最终 `package.json` 没有该字段（写前写后各断一次）。`main.cjs` 顶部读应用自己的 `package.json`，有 `lyraeTestUserDataDir` 且是绝对路径就直接当 userData，优先于命令行 `--user-data-dir`、跳过搬迁逻辑（理由写在注释里：更新后安装器经资源管理器拉起新版，命令行开关和环境变量都会丢）。
+  - `build/electron-builder.config.cjs` 加 `publish: { provider: 'generic', url: 'https://update.lyrae.top' }`；打包仍用 `publish: 'never'`，实测 `app-update.yml`（指向生产地址）和 `latest.yml` 照样生成。
+  - 界面（设置 › 外观，样式全部复用现有类和 Token）：「性能」之后加「更新」分组，一行：名称「天琴 v<版本>」，小字随状态变，行尾按状态放刷新图标按钮（`data-tip="检查更新"`，检查中旋转、此时点击无效，只有手动那次结果是「已是最新」才换勾 1.5 秒）/「现在重启」/「去下载…」/ 什么都不放；页脚只剩「下次打开会回到…」。同一版本的 Toast 只提示一次（版本号记在 localStorage `music-nebula.update-notified`），入口在 `useOverlays` 里，用现有 Toast 计时。浏览器预览里整组不显示。样式只在 `panel-kit.css` 加了一段「行内只有图标可点」的按钮外观清零和悬停规则（仍是自身提亮 + 放大 1.08）。渲染层状态在 `src/lib/updater.ts`。
+  - 回归：新增 `scripts/updater-regression.cjs`（21 项，接在 `qa:backend` 末尾）：版本比较、`--update-feed` 只认回环、`latest.json` 解析和按架构选链接、下载地址白名单、`lyraeTestUserDataDir` 只认绝对路径、DEFAULT_FEED 与打包配置一致、打包参数与「正式包没有测试字段」、状态机（假的 electron-updater / fetch：checking → downloading → ready、出错、看门狗、同时只一个检查、Mac 不加载 electron-updater、「去下载」白名单）。
+  - `scripts/package-smoke.cjs`：加 `--expect-version` / `--test-user-data-dir`（测试包的版本和 userData 不是仓库根的 / 脚本自建的）；关于页检查改为认「更新」分组里的「天琴 v<版本>」。
+- 退出路径审计：`electron/` 和 `src/main` 里没有 `process.exit` / `app.exit` / `will-quit`；`before-quit` 只有 audioProxy / wallpaperLive / qqRenew / appleEngine / updater 的收尾，没有 `preventDefault`、没有等异步；`window-all-closed` 直接 `app.quit()`；窗口 `close` 只存窗口位置；唯一的 `preventDefault` 是网页壁纸 iframe 的导航拦截。所以没有加 `isQuittingForUpdate`。汽水资源服务（`qishuiLogin.ts` 的 assetServer）和 Spotify 回调服务不在退出时显式关闭，但都跑在主进程里，随进程结束；实测关窗口后进程 0.5 秒内退出（退出码 0）、无残留。
+- 验证：
+  - `pnpm build`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`（含新回归）、`pnpm qa:electron` 全绿。
+  - 开发版界面（隔离资料目录、隐藏窗口）：外观页最后是「更新」分组，写着「开发版不检查更新」，行尾无按钮；页脚只剩「下次打开会回到这次的歌单和正在播放的歌」。
+  - `lyraeTestUserDataDir` 探针：`--version 0.0.1` 测试包，`/S` 安装，带 `--user-data-dir=<A>` 启动，`userData` 是写进包里的 B，B 有新写入，A 是空的；卸载并删 A、B。
+  - 本地模拟整包更新（两个测试包同一个测试目录；模拟服务只听 127.0.0.1，支持单段和多段 Range，限速约 20 MB/s）：`app-update.yml` 指向 `https://update.lyrae.top`，0.9.1 产物有 `latest.yml`；0.9.0 带 `--update-feed` 启动，状态流 `idle → checking → downloading（0、12、23、34、46、57、68、80、91、99）→ ready`，约 9 秒；设置里「v0.9.1 已下好，下次打开天琴时自动换上」+「现在重启」；Toast 出现一次；点「现在重启」后旧进程 0.4 秒退出，静默安装器跑 20.7 秒，1.8 秒后新的 `Lyrae.exe` 自动起来，exe 版本 0.9.1，测试目录有新写入；带参数再启动：版本 0.9.1、数据标记还在、不再弹 Toast。
+  - 退出时自动安装：卸载重装 0.9.0 并清缓存后等到 `ready`（这次服务器上有 0.9.0 的 blockmap、本机有旧安装器副本，走的是差分：To download 1,230 KB / 146,365 KB，约 1 秒），直接关窗口，进程 0.5 秒退出，2.4 秒后静默安装器自动启动、跑 13.7 秒，之后 20 秒内没有自动拉起应用，再带参数启动是 0.9.1；上一版已经提示过的 0.9.1 不再弹 Toast。第一轮（整包）因为服务器上没放旧版 blockmap，请求 404 后自动退回整包下载，同样 `ready`。
+  - 出错不打扰：停掉模拟服务后手动点「检查更新」，2 秒内进 `error`，小字「这次没查到更新，稍后会再试」，对话框调用 0 次、窗口数 1，主进程日志有 `[更新]` 警告；再点一次仍能发起检查。手动那次「已是最新」换勾 1.5 秒，后台自动检查和出错都不换勾。
+  - `qa:package -- <Lyrae.exe> --expect-version 0.9.1 --test-user-data-dir <目录>` 对装好的 0.9.1 全过；静默卸载后等 10 秒，安装目录、快捷方式、卸载登记项都干净，测试目录、模拟服务目录、更新下载缓存已删。
+- 遗留与风险：
+  - 本机的 Claude 桌面端是 MSIX 打包应用，`%LOCALAPPDATA%` 根下新建的目录被虚拟化，目录内 `rename` 报 `EXDEV`，会让 electron-updater 的下载收尾失败（第一轮验收就这样卡在 `error`）。这是本机环境的问题，用户机器不会有；验收时只给被测的 `Lyrae.exe` 进程设了 `LOCALAPPDATA` 环境变量指到 E 盘，不改代码。
+  - Linux 非 AppImage（比如 deb 安装）时 electron-updater 会在下载阶段报错，表现为 `error` 状态，设置里写「这次没查到更新，稍后会再试」；本步没单独处理，AppImage 之外的 Linux 形态要到第 3 步 CI 时再定。
+  - 下载进度封顶显示 99%，`ready` 才是 100%。
+  - 看门狗超时后 electron-updater 内部那次检查还可能挂着；下次检查会复用它（库的行为），再次超时再报错，状态不会卡住。
+  - 验收中 `%APPDATA%\Lyrae` 目录修改时间变过几次，变的只有 `lyric-cache.json`（用户开着的开发版放歌时写的；测试包的资料目录是测试目录，从不取歌词）；其余条目都没变。
+
+---
+
 ## #391 — 2026-12-03 — 发布第 1 步 A 追加：解灰引擎不进安装包、music-metadata 版本对齐、安装包冒烟脚本进仓库
 
 - 起因：检查 #390 的 `app.asar.unpacked` 发现里面有 node-windows 的 `sudo.exe`（提权）和 `winsw.exe`（装 Windows 服务）。它们来自网易云库经 `@neteasecloudmusicapienhanced/unblockmusic-utils` 拉进来的整套解灰服务端 `@unblockneteasemusic/server`。这类 exe 是杀软启发式报毒的头号目标，而且解灰引擎本身就不该出现在天琴的安装包里（#389 的闸只是不调用它）。

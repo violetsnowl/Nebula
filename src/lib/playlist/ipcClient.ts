@@ -276,6 +276,20 @@ export interface DesktopSheetBounds {
   height: number;
 }
 
+/** 应用内更新状态（主进程 electron/updater.cjs 推送）。 */
+export type DesktopUpdateStatus = 'disabled' | 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'manual' | 'error';
+export interface DesktopUpdateState {
+  status: DesktopUpdateStatus;
+  /** 新版本号（downloading / ready / manual 时有）。 */
+  version: string | null;
+  /** 下载进度 0–100。 */
+  percent: number;
+  /** 上次查完的时间戳（毫秒）。 */
+  checkedAt: number | null;
+  /** Mac 的下载地址（manual 时有；打开由主进程按白名单把关）。 */
+  downloadUrl: string | null;
+}
+
 export interface DesktopApi {
   recommendEnabled?: () => IpcResult<boolean>;
   recommendSetEnabled?: (enabled: boolean) => IpcResult<boolean>;
@@ -337,6 +351,12 @@ export interface DesktopApi {
   openExternal: (url: string) => IpcResult<boolean>;
   /** 应用真实版本号（主进程 app.getVersion()，与自动更新认的是同一个来源）。 */
   appVersion?: () => Promise<string>;
+  /** 应用内更新：取当前状态 / 订阅状态变化（返回退订函数）/ 立即检查（返回检查结束时的状态）/ 现在重启（装好新版）/ Mac 去下载。 */
+  updateState?: () => Promise<DesktopUpdateState>;
+  onUpdateState?: (cb: (state: DesktopUpdateState) => void) => () => void;
+  updateCheck?: () => Promise<DesktopUpdateState>;
+  updateInstall?: () => Promise<boolean>;
+  updateOpenDownload?: () => Promise<boolean>;
   wallpaperList: () => IpcResult<DesktopWallpaperItem[]>;
   wallpaperSet: (id: string) => IpcResult<DesktopWallpaperSetResult>;
   wallpaperSaveClip: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean; clipUrl: string }>;

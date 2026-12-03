@@ -66,4 +66,17 @@ function resolveUserDataDir(appData, log = () => {}) {
   return { dir: next, migrated: true, reason: 'migrated', ...(setAside ? { setAside } : {}) };
 }
 
-module.exports = { resolveUserDataDir, LEGACY_DIR, CURRENT_DIR, MARKER };
+/**
+ * 测试包专用：应用自己的 package.json 里的 lyraeTestUserDataDir（只有 `--test-user-data-dir` 打出来的测试包才有，
+ * 正式包绝没有，打包脚本会断言）。只认绝对路径；没有或不合法返回 null。
+ * 为什么要写进包里：更新完成后安装器经资源管理器拉起新版，命令行开关和环境变量都会丢，
+ * 本机验收「整包更新」时只能靠写进包里的目录，新进程才不会落到用户的真实资料 %APPDATA%\Lyrae。
+ * @param {unknown} pkg 应用的 package.json 内容
+ * @returns {string | null}
+ */
+function testUserDataDirOf(pkg) {
+  const v = pkg && typeof pkg === 'object' ? pkg.lyraeTestUserDataDir : undefined;
+  return typeof v === 'string' && v && path.isAbsolute(v) ? v : null;
+}
+
+module.exports = { resolveUserDataDir, testUserDataDirOf, LEGACY_DIR, CURRENT_DIR, MARKER };

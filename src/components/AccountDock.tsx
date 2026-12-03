@@ -14,6 +14,7 @@ import { hslToRgb, rgbToHsl, sampleCover } from '../lib/coverColors';
 import weLogo from '../../docs/logo/wallpaper-engine.webp';
 import { DOCK_PLATFORM_ORDER, LOGIN_HOW, platformMeta } from './platforms';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconExternal, IconImage, IconRefresh } from './icons';
+import { checkForUpdate, installUpdate, openUpdateDownload, updateNote, useUpdateState } from '../lib/updater';
 import { setListenSettings as setListenSpaceSettings, useListenSettings as useListenSpaceSettings } from '../lib/listen/settings';
 import { ListenPreview } from './listen/ListenPreview';
 import { setSpaceLab, useSpaceLab, type StageLayout, type StageMode } from '../lib/space/lab';
@@ -265,6 +266,82 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
         {phase === 'done' ? <IconCheck size={15} /> : <IconRefresh size={15} />}
       </span>
     </RowButton>
+  );
+}
+
+/** 勾停留多久后变回刷新图标。 */
+const UPDATE_TICK_HOLD = 1500;
+
+/**
+ * 设置 › 外观 › 更新（应用内更新，桌面版才有）：一行，名称 = 天琴 + 当前版本，小字随状态变，行尾按状态三选一
+ * （刷新图标 / 「现在重启」/「去下载…」/ 什么都不放）。图标规则同 §6「行尾图标」：检查中旋转、此时点击无效；
+ * 只有用户手动点的那次检查结果是「已是最新」时换成勾，1.5 秒后复原，后台自动检查不换勾。
+ */
+function UpdateGroup({ version }: { version: string }) {
+  const update = useUpdateState();
+  const [ticked, setTicked] = useState(false);
+  const tickTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (tickTimer.current !== null) window.clearTimeout(tickTimer.current);
+    },
+    [],
+  );
+  if (!update) return null; // 浏览器预览没有桌面接口：整组不显示
+  const checking = update.status === 'checking';
+  const onCheck = () => {
+    if (checking) return;
+    void checkForUpdate().then((s) => {
+      if (s?.status !== 'latest') return;
+      setTicked(true);
+      if (tickTimer.current !== null) window.clearTimeout(tickTimer.current);
+      tickTimer.current = window.setTimeout(() => {
+        tickTimer.current = null;
+        setTicked(false);
+      }, UPDATE_TICK_HOLD);
+    });
+  };
+  const note = updateNote(update);
+  let tail: ReactNode = null;
+  if (update.status === 'ready') {
+    tail = (
+      <button type="button" className="btn text" onClick={installUpdate}>
+        现在重启
+      </button>
+    );
+  } else if (update.status === 'manual') {
+    tail = (
+      <button type="button" className="btn text" onClick={openUpdateDownload}>
+        去下载…
+      </button>
+    );
+  } else if (update.status !== 'downloading' && update.status !== 'disabled') {
+    tail = (
+      <button
+        type="button"
+        className={`act${checking ? ' is-spin' : ''}${ticked ? ' is-done' : ''}`}
+        data-tip="检查更新"
+        aria-label="检查更新"
+        aria-busy={checking || undefined}
+        onClick={onCheck}
+      >
+        {ticked ? <IconCheck size={15} /> : <IconRefresh size={15} />}
+      </button>
+    );
+  }
+  return (
+    <>
+      <div className="g-title">更新</div>
+      <div className="group">
+        <div className="row">
+          <span className="lbl">
+            天琴{version ? ` v${version}` : ''}
+            {note && <small role="status">{note}</small>}
+          </span>
+          {tail}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -2384,11 +2461,8 @@ export const AccountDock = memo(function AccountDock({
           <Tg checked={perfPriority} onChange={onPerfPriority} label="性能优先" />
         </div>
       </div>
-      <p className="rp-foot">
-        下次打开会回到这次的歌单和正在播放的歌
-        <br />
-        天琴 Lyrae{appVersion ? ` v${appVersion}` : ''}
-      </p>
+      <UpdateGroup version={appVersion} />
+      <p className="rp-foot">下次打开会回到这次的歌单和正在播放的歌</p>
     </>
   );
 

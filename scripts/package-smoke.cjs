@@ -1,5 +1,7 @@
-// 安装包冒烟：`pnpm qa:package -- <安装后 Lyrae.exe 的路径>`（不接进 qa 链，打完包、静默安装后手动跑）
+// 安装包冒烟：`pnpm qa:package -- <安装后 Lyrae.exe 的路径> [--expect-version x.y.z --test-user-data-dir <目录>]`（不接进 qa 链，打完包、静默安装后手动跑）
 //   例：pnpm qa:package -- "%LOCALAPPDATA%\Programs\Lyrae\Lyrae.exe"
+//   测试包（package-app.mjs 的 --version / --test-user-data-dir 打的）要加后两个参数：版本不是仓库根的版本，
+//   而且测试包的 userData 固定是写进包里的目录（优先于 --user-data-dir，那个只是双保险），不是脚本自己建的一次性目录。
 //
 // 规矩：
 // - 所有检查都发生在「安装后的 Lyrae.exe 进程」里（Playwright _electron 驱动），不是拿本机 Node 去 require 仓库里的模块。
@@ -17,7 +19,14 @@ const { _electron } = qaRequire('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const tmpRoot = path.resolve(root, '..', 'lyrae-dist', 'tmp-userdata');
-const exe = process.argv.slice(2).find((a) => a !== '--');
+const argv = process.argv.slice(2).filter((a) => a !== '--');
+const optValue = (name) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const expectVersion = optValue('--expect-version');
+const expectUserData = optValue('--test-user-data-dir');
+const exe = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
 if (!exe || !fs.existsSync(exe) || !/Lyrae\.exe$/i.test(exe)) {
   console.error('用法：node scripts/package-smoke.cjs <安装后 Lyrae.exe 的路径>');
   process.exit(2);
@@ -60,7 +69,7 @@ const nativeFiles = (dir) => {
   let app;
   try {
     if (lyraeProcs() > 0) throw new Error('已有 Lyrae.exe 在运行，先退出再测（避免和别的实例混淆）');
-    const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    const pkgVersion = expectVersion || JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
     // 0) 静态：安装目录里 asar 外面不该有 exe / dll / node（解灰服务端和提权、装服务的 exe 不进安装包）
     const unpacked = path.join(path.dirname(exe), 'resources', 'app.asar.unpacked');
@@ -84,11 +93,12 @@ const nativeFiles = (dir) => {
     rec('窗口标题「天琴」', title === '天琴' && winTitle.includes('天琴'), { title, winTitle });
     rec('主界面渲染', bodyLen > 20, { bodyLen });
     const ud2 = await app.evaluate(({ app }) => app.getPath('userData'));
-    rec('userData 是测试目录', ud2.toLowerCase() === ud.toLowerCase(), ud2);
+    const wantUd = expectUserData || ud;
+    rec('userData 是测试目录', ud2.toLowerCase() === wantUd.toLowerCase(), ud2);
 
     // 2) 关于页版本号（IPC + 真实界面）
     const ver = await page.evaluate(() => window.nebulaAPI.appVersion());
-    rec('IPC 版本号 = 根 package.json', ver === pkgVersion, { ver, pkgVersion });
+    rec(expectVersion ? 'IPC 版本号 = 期望版本' : 'IPC 版本号 = 根 package.json', ver === pkgVersion, { ver, pkgVersion });
     const clicked = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const textOf = (el) => (el.getAttribute('aria-label') || el.title || el.textContent || '').trim();
@@ -102,8 +112,10 @@ const nativeFiles = (dir) => {
       if (look) { look.click(); await wait(800); }
       return log;
     });
+    // 设置 › 外观：版本号在「更新」分组的那一行（名称「天琴 v<版本>」），页脚只剩一句说明
+    const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '更新')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '更新').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
     const foot = await page.evaluate(() => document.querySelector('.rp-foot')?.innerText || '');
-    rec('关于页显示「天琴 Lyrae v<版本>」', foot.includes('Lyrae v' + pkgVersion), { foot, clicked });
+    rec('外观页「更新」分组显示「天琴 v<版本>」', aboutRow === '天琴 v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
 
     // 3) 网易云：二维码 + 不登录搜索
     const qr = await page.evaluate(() => window.nebulaAPI.loginQrFor('netease'));
