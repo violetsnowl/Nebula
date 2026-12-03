@@ -45,6 +45,110 @@ if (cacheRoot) {
 const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const electronVersion = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'electron', 'package.json'), 'utf8')).version;
 
+// ---- 解灰引擎不进安装包 ----
+// 网易云接口库的 song_url_v1.js 在函数体开头无条件 require unblockmusic-utils（它会拉进整套解灰服务端
+// @unblockneteasemusic/server 和 node-windows 的提权 / 装服务 exe）。直接删掉会让网易云取链挂掉，
+// 所以换成只有 matchID 的禁用桩：库里用到的导出只有 matchID（song_url_match / song_url_v1 / server.js），调用即抛错。
+const UNBLOCK_UTILS = path.join('node_modules', '@neteasecloudmusicapienhanced', 'unblockmusic-utils');
+const UNBLOCK_STUB_PKG =
+  JSON.stringify(
+    {
+      name: '@neteasecloudmusicapienhanced/unblockmusic-utils',
+      version: '0.0.0-lyrae-disabled',
+      description: '天琴的禁用桩：不支持「解灰」，调用即抛错。',
+      main: 'index.js',
+      private: true,
+    },
+    null,
+    2,
+  ) + '\n';
+const UNBLOCK_STUB_INDEX = `'use strict';
+// 天琴的禁用桩：不支持「解灰」（用别的音源替换网易云无法播放的链接，绕过付费权限）。
+// 网易云接口库只用到 matchID；调用一律抛错。
+function matchID() {
+  throw new Error('天琴不支持解灰：该功能已被移除');
+}
+module.exports = { matchID };
+`;
+
+/** 删掉 node_modules 里从依赖根出发走不到的包（只在换掉解灰引擎之后用：它拖进来的几十个包就此无人依赖）。返回被删的包名。 */
+function pruneUnreachable(appDir) {
+  const nm = path.join(appDir, 'node_modules');
+  const readPkg = (dir) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    } catch {
+      return null;
+    }
+  };
+  // 与 Node 的解析一致：从包所在目录起逐级往上找 node_modules/<name>
+  const resolveDir = (fromDir, name) => {
+    for (let dir = fromDir; ; dir = path.dirname(dir)) {
+      const cand = path.join(dir, 'node_modules', name);
+      if (fs.existsSync(path.join(cand, 'package.json'))) return cand;
+      if (dir === appDir || dir === path.dirname(dir)) return null;
+    }
+  };
+  const reached = new Set();
+  const walk = (dir, pkg) => {
+    if (reached.has(dir)) return;
+    reached.add(dir);
+    const deps = { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies };
+    for (const name of Object.keys(deps)) {
+      const d = resolveDir(dir, name);
+      const p = d && readPkg(d);
+      if (p) walk(d, p);
+    }
+  };
+  walk(appDir, readPkg(appDir));
+  const removed = [];
+  const scan = (modulesDir) => {
+    for (const entry of fs.readdirSync(modulesDir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
+      const dirs = entry.name.startsWith('@')
+        ? fs.readdirSync(path.join(modulesDir, entry.name)).map((n) => path.join(modulesDir, entry.name, n))
+        : [path.join(modulesDir, entry.name)];
+      for (const dir of dirs) {
+        if (!reached.has(dir)) {
+          removed.push(path.relative(nm, dir).split(path.sep).join('/'));
+          fs.rmSync(dir, { recursive: true, force: true });
+        } else if (fs.existsSync(path.join(dir, 'node_modules'))) scan(path.join(dir, 'node_modules'));
+      }
+      if (entry.name.startsWith('@') && !fs.readdirSync(path.join(modulesDir, entry.name)).length) fs.rmSync(path.join(modulesDir, entry.name), { recursive: true, force: true });
+    }
+  };
+  scan(nm);
+  return removed;
+}
+
+/** 硬检查：任何一条命中就让打包失败。别放宽——真有本来就该有的原生文件，停下来问。 */
+function assertCleanDeps(appDir) {
+  const nm = path.join(appDir, 'node_modules');
+  const problems = [];
+  const walkFiles = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === '@unblockneteasemusic') problems.push(`出现 @unblockneteasemusic 目录：${path.relative(appDir, full)}`);
+        walkFiles(full);
+      } else if (/\.(exe|dll|node)$/i.test(e.name)) problems.push(`出现原生 / 可执行文件：${path.relative(appDir, full)}`);
+    }
+  };
+  walkFiles(nm);
+  const stub = path.join(appDir, UNBLOCK_UTILS);
+  let ok = false;
+  try {
+    ok =
+      fs.readFileSync(path.join(stub, 'package.json'), 'utf8') === UNBLOCK_STUB_PKG &&
+      fs.readFileSync(path.join(stub, 'index.js'), 'utf8') === UNBLOCK_STUB_INDEX &&
+      fs.readdirSync(stub).sort().join() === 'index.js,package.json';
+  } catch {
+    /* 不存在也算不是桩 */
+  }
+  if (!ok) problems.push('unblockmusic-utils 不是天琴的禁用桩');
+  if (problems.length) throw new Error('安装包依赖硬检查未通过：\n  ' + problems.join('\n  '));
+}
+
 function step(msg) {
   console.log(`\n[打包] ${msg}`);
 }
@@ -88,6 +192,17 @@ const finalPkg = {
 };
 for (const k of Object.keys(finalPkg)) if (finalPkg[k] === undefined) delete finalPkg[k];
 fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify(finalPkg, null, 2) + '\n');
+
+// 3b) 解灰引擎不进安装包：换成禁用桩，删掉它拖进来的服务端，再清掉因此无人依赖的包
+step('换掉解灰引擎（禁用桩），清理无人依赖的包');
+fs.rmSync(path.join(staging, UNBLOCK_UTILS), { recursive: true, force: true });
+fs.mkdirSync(path.join(staging, UNBLOCK_UTILS), { recursive: true });
+fs.writeFileSync(path.join(staging, UNBLOCK_UTILS, 'package.json'), UNBLOCK_STUB_PKG);
+fs.writeFileSync(path.join(staging, UNBLOCK_UTILS, 'index.js'), UNBLOCK_STUB_INDEX);
+for (const p of ['@unblockneteasemusic', 'node-windows']) fs.rmSync(path.join(staging, 'node_modules', p), { recursive: true, force: true });
+const pruned = pruneUnreachable(staging);
+console.log(`[打包] 清掉 ${pruned.length} 个无人依赖的包：${pruned.join(', ')}`);
+assertCleanDeps(staging);
 
 // 4) 拷运行时文件，保持与仓库相同的相对位置
 step('拷运行时文件');

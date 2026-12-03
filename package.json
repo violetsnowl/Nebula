@@ -29,6 +29,7 @@
     "package:mac": "pnpm build:desktop && node scripts/package-app.mjs --mac",
     "package:linux": "pnpm build:desktop && node scripts/package-app.mjs --linux",
     "qa": "node scripts/check-arch.mjs && node scripts/ui-playback-regression.cjs && node scripts/sections-regression.mjs && node scripts/qa.cjs",
+    "qa:package": "node scripts/package-smoke.cjs",
     "qa:ui-playback": "node scripts/ui-playback-regression.cjs",
     "check:arch": "node scripts/check-arch.mjs"
   },
@@ -36,7 +37,7 @@
     "@neteasecloudmusicapienhanced/api": "4.41.1",
     "kuromoji": "0.1.2",
     "motion": "^13.1.0",
-    "music-metadata": "^11.14.0",
+    "music-metadata": "11.16.1",
     "qrc-decoder": "1.0.2",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

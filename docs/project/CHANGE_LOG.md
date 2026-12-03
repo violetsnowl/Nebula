@@ -6,6 +6,24 @@
 
 ---
 
+## #391 — 2026-12-03 — 发布第 1 步 A 追加：解灰引擎不进安装包、music-metadata 版本对齐、安装包冒烟脚本进仓库
+
+- 起因：检查 #390 的 `app.asar.unpacked` 发现里面有 node-windows 的 `sudo.exe`（提权）和 `winsw.exe`（装 Windows 服务）。它们来自网易云库经 `@neteasecloudmusicapienhanced/unblockmusic-utils` 拉进来的整套解灰服务端 `@unblockneteasemusic/server`。这类 exe 是杀软启发式报毒的头号目标，而且解灰引擎本身就不该出现在天琴的安装包里（#389 的闸只是不调用它）。
+- 改动点：
+  - `scripts/package-app.mjs`：`npm ci` 之后把 `unblockmusic-utils` 换成禁用桩（只有 `package.json` + `index.js`，只导出 `matchID`，调用即抛「天琴不支持解灰」）。库里对它的用法只有 `matchID`（`song_url_match.js`、`song_url_v1.js`、`server.js`）；`song_url_v1.js` 在函数体开头无条件 require 它，直接删掉会让网易云取链挂掉，所以用桩。再删掉 `@unblockneteasemusic`、`node-windows`，并按 Node 的解析规则从依赖根走一遍，清掉因此无人依赖的包（44 个顶层包：pino 全家、chalk 全家、args、readable-stream、safe-buffer、xml、https 等；与按锁文件独立算出的清单逐个一致）。
+  - 脚本里的硬检查（命中任何一条就让打包失败）：暂存 `node_modules` 里出现 `.exe` / `.dll` / `.node`；出现 `@unblockneteasemusic` 目录；`unblockmusic-utils` 不是桩（内容必须逐字等于脚本里的桩）。
+  - 根 `package.json` 的 `music-metadata` 从 `^11.14.0` 改为 `11.16.1`，与 `build/app-deps` 一致（app-deps 的 `package.json` 与锁文件同步重新生成），开发 / qa 跑的就是发出去的那个版本。
+  - `scripts/package-smoke.cjs` + `pnpm qa:package -- <安装后 Lyrae.exe>`（不接进 `qa` 链）：把 #390 验收用的冒烟收进仓库。脚本自己在 `lyrae-dist/tmp-userdata/` 下建一次性资料目录，所有启动都带 `--user-data-dir`，跑完删除；新增两项检查——`app.asar.unpacked` 里没有 exe / dll / node、包里的解灰引擎是桩。文件头注明卸载后要等 8 秒以上再检查。
+- 验证：
+  - 从零 `pnpm package:win`：安装包 142.68 MB（原 143.92）、`app.asar` 57.01 MB（原 61.1）、`app.asar.unpacked` 16.97 MB（原 17.12），unpacked 里 0 个 exe / dll / node。
+  - `/S` 静默安装后 `qa:package` 全过：网易云二维码、不登录搜索、汽水签名引擎、kuromoji、解灰闸与桩、单实例、关窗口无残留；另在安装后的进程里单独调了一次 `song_url_v1`（带 `unblock=true`，一首歌），闸删掉该字段，走官方取链，拿到链接。`/S` 静默卸载后等 10 秒，安装目录、快捷方式、卸载登记项都干净。全程带测试资料目录，没碰 `%APPDATA%\Lyrae`（修改时间前后都是 07:21:43）。
+  - `pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron` 全绿。
+- 遗留与风险：
+  - 桩只覆盖库现在用到的 `matchID`；将来升级网易云库、它在别处新用了 `unblockmusic-utils` 的别的导出时，会在调用处报「不是函数」，到时要看一眼并按需往桩里补抛错函数（硬检查会先确认桩没被动过）。
+  - 清理无人依赖的包是按 `dependencies` / `optionalDependencies` / `peerDependencies` 走的；库内部若有「没声明就直接 require」的写法，这一步不会替它兜底，安装后冒烟走过网易云（搜索、二维码、取链）、汽水、kuromoji；安装后的本地音乐导入（`music-metadata`）没有专门测。
+
+---
+
 ## #390 — 2026-12-03 — 发布第 1 步 A1：本地干净打包（electron-builder，Windows 先过）
 
 - 目标：能从仓库一条命令（`pnpm package:win`）打出 NSIS 安装包；Mac / Linux 配置先写对，留给第 3 步 CI。
