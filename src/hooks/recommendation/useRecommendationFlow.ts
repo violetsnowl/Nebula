@@ -3,9 +3,43 @@ import type { AccountState } from '../../lib/accounts';
 import { audioPlayer, type PlayMode } from '../../lib/audio/AudioPlayer';
 import { libraryService } from '../../lib/library';
 import { toFrontendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
+import { normalizeFlowOptions, sameFlowOptions, type FlowOptions } from '../../lib/recommendation/flowModes';
 import type { FlowSource, FlowState } from '../../main/services/recommendationFlow';
 
 export type StarflowChannel = 'playlist' | FlowSource;
+
+/** 一个来源当前选的模式 / 场景；`sceneName` 只用来在胶囊里显示场景名（汽水的场景名来自平台目录，不在内置清单里）。默认流是空对象。 */
+export type FlowSelection = FlowOptions & { sceneName?: string };
+
+const MODE_PREF_KEY = 'music-nebula.flow-modes';
+
+/** 每个来源上次选的模式 / 场景（本地偏好，读写都不抛错；坏掉的条目按默认流处理）。 */
+function readModePrefs(): Partial<Record<FlowSource, FlowSelection>> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(MODE_PREF_KEY) ?? '{}') as Record<string, unknown>;
+    const out: Partial<Record<FlowSource, FlowSelection>> = {};
+    for (const source of Object.keys(flowLabels) as FlowSource[]) {
+      const entry = raw?.[source];
+      if (!entry || typeof entry !== 'object') continue;
+      try {
+        const options = normalizeFlowOptions(source, entry);
+        const sceneName = (entry as { sceneName?: unknown }).sceneName;
+        out[source] = options.mode === 'scene' && typeof sceneName === 'string' && sceneName.length <= 40 ? { ...options, sceneName } : options;
+      } catch { /* 条目失效（场景下线 / 模式改名）：忽略，走默认流 */ }
+    }
+    return out;
+  } catch { return {}; }
+}
+
+const readModePref = (source: FlowSource): FlowSelection => readModePrefs()[source] ?? {};
+
+function writeModePref(source: FlowSource, selection: FlowSelection): void {
+  try {
+    const prefs = readModePrefs();
+    if (selection.mode && selection.mode !== 'default') prefs[source] = selection; else delete prefs[source];
+    window.localStorage.setItem(MODE_PREF_KEY, JSON.stringify(prefs));
+  } catch { /* 存不下就只在本次有效 */ }
+}
 
 export interface FlowRiverTrack {
   id: string;
@@ -52,6 +86,9 @@ type Alert = 'opening' | 'login' | 'unavailable' | null;
 type Session = {
   source: FlowSource;
   accountSig: string;
+  selection: FlowSelection;
+  /** 换模式时沿用旧会话的河流键，避免整条河流重挂。 */
+  riverKey?: string;
   id?: string;
   remote?: FlowState;
   entries: Entry[];
@@ -69,6 +106,8 @@ type Session = {
 export interface RecommendationFlowView {
   channel: StarflowChannel;
   source?: FlowSource;
+  /** 平台推荐流当前的模式 / 场景（默认流是空对象）。 */
+  selection?: FlowSelection;
   state?: FlowState;
   riverKey: string;
   riverItems: FlowRiverItem[];
@@ -123,7 +162,7 @@ function buildRemoteRiver(session: Session): {
   }
   const cur = session.entries[session.cursor]?.track;
   return {
-    riverKey: `remote:${session.id ?? session.source}`,
+    riverKey: session.riverKey ?? `remote:${session.id ?? session.source}`,
     riverItems: items,
     riverTarget: target,
     current: cur ? { id: cur.id, title: cur.title, artist: cur.artist, cover: cur.cover } : undefined,
@@ -193,6 +232,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     setView({
       channel: session.source,
       source: session.source,
+      selection: session.selection,
       state: session.remote,
       ...river,
       alert,
@@ -239,6 +279,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     session.busy = true;
     window.clearTimeout(session.peekTimer);
     try {
+      let dupSkips = 0;
       while (session.target >= session.entries.length && sessionRef.current === session && visibleRef.current && channelRef.current === session.source) {
         if (session.remote?.endReason && !session.remote.queue.length) break;
         if (session.remote?.retryAt && session.remote.retryAt > Date.now() && !session.remote.queue.length) break;
@@ -250,6 +291,8 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
         session.remote = result.data.state;
         const track = result.data.track;
         if (!track) break;
+        // 换模式后新会话的去重是重新开始的：刚放过（还留在条目里）的同一首跳过，最多连跳 5 次以防上游一直回同一首
+        if (dupSkips < 5 && session.entries.some((e) => e.track.id === track.id)) { dupSkips++; continue; }
         session.entries.push({ track, playbackId: nextPlaybackId-- });
       }
       if (sessionRef.current !== session || !visibleRef.current || channelRef.current !== session.source) return;
@@ -376,43 +419,110 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     publishPlaylist(1);
   }, [enabled, publishPlaylist]);
 
-  const openRemote = useCallback((source: FlowSource, restart = false) => {
+  /** 向后端开会话并接上：新会话和换模式共用。`resume` = 当前这首还在放，只把待播换成新来的一批，不动当前曲。 */
+  const startOpen = useCallback((session: Session, resume: boolean) => {
+    const { source, selection } = session;
+    queue(async () => {
+      if (sessionRef.current !== session) return;
+      try {
+        const options: FlowOptions = selection.mode && selection.mode !== 'default'
+          ? { mode: selection.mode, ...(selection.scene ? { scene: selection.scene } : {}) } : {};
+        const result = await window.nebulaAPI?.recommendFlowOpen?.(source, options);
+        if (sessionRef.current !== session) {
+          if (result?.ok && result.data.status === 'open') await window.nebulaAPI?.recommendFlowClose?.(result.data.state.id);
+          return;
+        }
+        if (!result?.ok || result.data.status === 'closed') { publishRemote(session, 'unavailable'); return; }
+        if (result.data.status !== 'open') { publishRemote(session, 'login'); return; }
+        session.id = result.data.state.id;
+        session.remote = result.data.state;
+        if (resume) { publishRemote(session); watchRefill(session); return; }
+        if (visibleRef.current && channelRef.current === source && session.remote.queue.length) void flushRemote(session);
+        else publishRemote(session);
+      } catch { publishRemote(session, 'unavailable'); }
+    });
+  }, [flushRemote, publishRemote, queue, watchRefill]);
+
+  /**
+   * 换模式 / 场景：用新模式重开这个来源的会话，但不打断正在放的这首——保留到当前曲为止的条目，
+   * 河流里后面的待播换成新模式的那一批，下一首起来自新模式。旧会话的迟到答复由会话对象比对丢掉。
+   */
+  const switchRemoteMode = useCallback((old: Session, selection: FlowSelection) => {
+    window.clearTimeout(old.timer);
+    window.clearTimeout(old.peekTimer);
+    const entry = old.entries[old.cursor];
+    const state = audioPlayer.getState();
+    // 正在放的这首还没回执就先回执：新会话不认旧会话取出的曲目
+    if (entry && old.id && state.playing && state.song?.id === entry.playbackId && !old.acknowledged.has(entry.track.id)) {
+      old.acknowledged.add(entry.track.id);
+      void window.nebulaAPI?.recommendFlowPlayed?.(old.id, entry.track.id).catch(() => {});
+    }
+    const session: Session = {
+      source: old.source,
+      accountSig: old.accountSig,
+      selection,
+      riverKey: old.riverKey ?? `remote:${old.id ?? old.source}`,
+      entries: old.entries.slice(0, old.cursor + 1),
+      cursor: old.cursor,
+      target: old.cursor,
+      busy: false,
+      settleAt: 0,
+      acknowledged: old.acknowledged,
+      lastAlert: 'opening',
+      lastDirection: old.lastDirection,
+    };
+    sessionRef.current = session;
+    publishRemote(session, 'opening');
+    startOpen(session, true);
+  }, [publishRemote, startOpen]);
+
+  const openRemote = useCallback((source: FlowSource, restart = false, selection?: FlowSelection) => {
     if (!enabled) return;
     window.clearTimeout(playlistStepRef.current.timer);
     playlistStepRef.current.delta = 0;
     const currentSig = signatureFor(accountsRef.current, source);
     const existing = sessionRef.current;
+    const wanted = selection ?? readModePref(source);
     channelRef.current = source;
     lastChannelRef.current = source;
     lastRemoteSourceRef.current = source;
 
-    // 命中同来源、同账号的保活会话：直接恢复画面，并接续上次那首歌（若本就正在播则零中断）
+    // 命中同来源、同账号、同模式的保活会话：直接恢复画面，并接续上次那首歌（若本就正在播则零中断）
     if (!restart && existing && existing.source === source && existing.accountSig === currentSig && existing.id) {
-      visibleRef.current = true;
-      audioPlayer.setFlowNavigation(move);
-      const entry = existing.entries[existing.cursor];
-      if (entry) {
-        publishRemote(existing, null);
-        const state = audioPlayer.getState();
-        if (state.song?.id === entry.playbackId) {
-          if (!state.playing && !state.loading) audioPlayer.toggle();
-        } else {
-          switchingRef.current = true;
-          try {
-            audioPlayer.playFlowTrack(toFrontendTrack(entry.track, entry.playbackId));
-          } finally {
-            switchingRef.current = false;
-          }
-        }
-        watchRefill(existing);
-      } else {
-        existing.target = 0;
-        existing.settleAt = 0;
-        publishRemote(existing, existing.remote?.queue.length ? 'opening' : existing.lastAlert);
-        if (existing.remote?.queue.length) void flushRemote(existing);
-        else watchRefill(existing);
+      // 同来源同账号但模式变了：换模式，不打断当前曲（还没放出过一首时没有可保留的，按新会话处理）
+      if (!sameFlowOptions(existing.selection, wanted) && existing.cursor >= 0) {
+        visibleRef.current = true;
+        audioPlayer.setFlowNavigation(move);
+        switchRemoteMode(existing, wanted);
+        return;
       }
-      return;
+      if (sameFlowOptions(existing.selection, wanted)) {
+        visibleRef.current = true;
+        audioPlayer.setFlowNavigation(move);
+        const entry = existing.entries[existing.cursor];
+        if (entry) {
+          publishRemote(existing, null);
+          const state = audioPlayer.getState();
+          if (state.song?.id === entry.playbackId) {
+            if (!state.playing && !state.loading) audioPlayer.toggle();
+          } else {
+            switchingRef.current = true;
+            try {
+              audioPlayer.playFlowTrack(toFrontendTrack(entry.track, entry.playbackId));
+            } finally {
+              switchingRef.current = false;
+            }
+          }
+          watchRefill(existing);
+        } else {
+          existing.target = 0;
+          existing.settleAt = 0;
+          publishRemote(existing, existing.remote?.queue.length ? 'opening' : existing.lastAlert);
+          if (existing.remote?.queue.length) void flushRemote(existing);
+          else watchRefill(existing);
+        }
+        return;
+      }
     }
 
     // 首次进入、切换平台电台、账号变更或显式重开：收掉旧远端会话后新建
@@ -421,6 +531,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     const session: Session = {
       source,
       accountSig: currentSig,
+      selection: wanted,
       entries: [],
       cursor: -1,
       target: 0,
@@ -433,27 +544,14 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     sessionRef.current = session;
     audioPlayer.setFlowNavigation(move);
     publishRemote(session, 'opening');
-    queue(async () => {
-      if (sessionRef.current !== session) return;
-      try {
-        const result = await window.nebulaAPI?.recommendFlowOpen?.(source);
-        if (sessionRef.current !== session) {
-          if (result?.ok && result.data.status === 'open') await window.nebulaAPI?.recommendFlowClose?.(result.data.state.id);
-          return;
-        }
-        if (!result?.ok || result.data.status === 'closed') { publishRemote(session, 'unavailable'); return; }
-        if (result.data.status !== 'open') { publishRemote(session, 'login'); return; }
-        session.id = result.data.state.id;
-        session.remote = result.data.state;
-        if (visibleRef.current && channelRef.current === source && session.remote.queue.length) void flushRemote(session);
-        else publishRemote(session);
-      } catch { publishRemote(session, 'unavailable'); }
-    });
-  }, [enabled, destroyRemote, move, publishRemote, queue, flushRemote, watchRefill]);
+    startOpen(session, false);
+  }, [enabled, destroyRemote, move, publishRemote, switchRemoteMode, startOpen, flushRemote, watchRefill]);
 
-  const selectChannel = useCallback((channel: StarflowChannel, restart = false) => {
-    if (channel === 'playlist') openPlaylistChannel();
-    else openRemote(channel, restart);
+  /** 切到某个来源；平台推荐流可带模式 / 场景（弹层里选的），会记成这个来源下次的默认。 */
+  const selectChannel = useCallback((channel: StarflowChannel, restart = false, selection?: FlowSelection) => {
+    if (channel === 'playlist') { openPlaylistChannel(); return; }
+    if (selection) writeModePref(channel, selection);
+    openRemote(channel, restart, selection);
   }, [openPlaylistChannel, openRemote]);
 
   /**

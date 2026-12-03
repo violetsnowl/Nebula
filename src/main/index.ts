@@ -41,6 +41,7 @@ export * from './services/recommendationFlow';
 export * from './services/recommendationRadio';
 export * from './services/recommendationTracks';
 export * from './services/recommendationKugou';
+export * from '../lib/recommendation/flowModes';
 export * from './login/index';
 export { registerIpcHandlers, firstTrackCover } from './ipc';
 export type { IpcLike, IpcDeps } from './ipc';

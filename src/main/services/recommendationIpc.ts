@@ -41,7 +41,8 @@ export function registerRecommendationIpc(ipc: IpcLike, create: () => Recommenda
     return value as T;
   };
   use('constellation', ({snapshots}, payload) => snapshots.get(source<ConstellationSource>(constellationSources, payload.source)));
-  use('flow-open', ({flow}, payload) => flow.open(source<FlowSource>(flowSources, payload.source)));
+  use('flow-open', ({flow}, payload) => flow.open(source<FlowSource>(flowSources, payload.source), payload.options));
+  use('flow-scenes', ({flow}, payload) => flow.scenes(source<FlowSource>(flowSources, payload.source)));
   use('flow-peek', ({flow}, payload) => flow.peek(nonempty(payload.id)));
   use('flow-fill', ({flow}, payload) => flow.fill(nonempty(payload.id)));
   use('flow-take', ({flow}, payload) => flow.take(nonempty(payload.id)));

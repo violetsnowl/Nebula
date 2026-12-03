@@ -14,6 +14,7 @@ import { readKugouCards, readKugouPersonalFm, readKugouRanks } from './recommend
 import { createBufferedFeed, createSeedRadio } from './recommendationRadio';
 import { recommendationCalendarDate, type ConstellationReader, type ConstellationTrackList } from './recommendationSnapshots';
 import type { FlowProvider, FlowSource } from './recommendationFlow';
+import { NETEASE_SCENE_GROUPS, type FlowOptions, type FlowSceneGroup } from '../../lib/recommendation/flowModes';
 
 const qqUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
 const rows = (value: unknown): Record<string, any>[] => Array.isArray(value) ? value : [];
@@ -21,8 +22,8 @@ const tracks = (value: unknown, mapper: (row: Record<string, any>) => Track | nu
   rows(value).map(mapper).filter((track): track is Track => !!track);
 const emptyTracks = () => ({ kind: 'tracks' as const, tracks: [] });
 
-export async function readNeteaseRecommendation(module: string, cookie: string) {
-  const { status, body } = await callNcmModule(module, { cookie });
+export async function readNeteaseRecommendation(module: string, cookie: string, query: Record<string, unknown> = {}) {
+  const { status, body } = await callNcmModule(module, { ...query, cookie });
   if (status !== 200 || Number(body?.code) !== 200) throw new Error('网易云推荐暂不可用');
   return body;
 }
@@ -253,19 +254,57 @@ export type FlowAdapters = {
 
 /** 汽水车机推荐流一次要的曲目数（每次交出一小批，余下的留给下一次补货）。 */
 const QISHUI_FEED_COUNT = 20;
+/** 汽水场景目录的缓存时长（按车机账号分开存）。 */
+const QISHUI_SCENES_TTL = 10 * 60_000;
+
+/** 网易云私人 FM 的模式（`personal_fm_mode` 的 mode / submode）；默认流仍走原来的 `personal_fm`，零变化。 */
+export function neteaseFmQuery(options?: FlowOptions): Record<string, unknown> | null {
+  if (options?.mode === 'familiar') return { mode: 'FAMILIAR' };
+  if (options?.mode === 'explore') return { mode: 'EXPLORE' };
+  if (options?.mode === 'scene' && options.scene) return { mode: 'SCENE_RCMD', submode: options.scene };
+  return null;
+}
+
+/** 汽水私人 FM 的模式（`/feed/song-tab/` 的 feed_preference）：熟悉 = preference familiar，探索 = preference fresh，场景 = scene id。 */
+export function qishuiFeedOptions(options?: FlowOptions): { preference?: string; scene?: string } {
+  if (options?.mode === 'familiar') return { preference: 'familiar' };
+  if (options?.mode === 'explore') return { preference: 'fresh' };
+  if (options?.mode === 'scene' && options.scene) return { scene: options.scene };
+  return {};
+}
 
 export function createFlowProviders(http: HttpClient, adapters: FlowAdapters = {}): Record<FlowSource, FlowProvider> {
   const need = <T,>(adapter: T | undefined, name: string): T => {
     if (!adapter) throw new Error(`${name}适配器未连接`);
     return adapter;
   };
-  // 汽水：请求计数决定首次请求标记；新会话从头计。
+  // 汽水：请求计数决定首次请求标记；新会话（含换模式）从头计，选中场景的时刻也在这时重记。
   let qishuiRequests = 0;
-  const qishui = createBufferedFeed(async () => {
-    const items = await need(adapters.qishui, '汽水').car.fetchFeedItems(qishuiRequests, QISHUI_FEED_COUNT);
-    qishuiRequests++;
+  let qishuiGeneration = 0;
+  let qishuiSelectedAt = 0;
+  const qishui = createBufferedFeed<FlowOptions>(async options => {
+    const mine = qishuiGeneration;
+    if (qishuiRequests === 0) qishuiSelectedAt = Date.now();
+    const items = await need(adapters.qishui, '汽水').car.fetchFeedItems(qishuiRequests, QISHUI_FEED_COUNT, { ...qishuiFeedOptions(options), selectedAt: qishuiSelectedAt });
+    if (mine === qishuiGeneration) qishuiRequests++; // 读到一半被重置的旧请求不能给新会话的计数加一
     return tracks(items, mapQishuiRecommendation);
   });
+  let qishuiScenes: { account: string; at: number; groups: FlowSceneGroup[] } | undefined;
+  const readQishuiScenes = async (): Promise<FlowSceneGroup[]> => {
+    const car = need(adapters.qishui, '汽水').car;
+    const account = car.loadCredential()?.userId ?? '';
+    if (qishuiScenes && qishuiScenes.account === account && Date.now() - qishuiScenes.at < QISHUI_SCENES_TTL) return qishuiScenes.groups;
+    // 按平台给的分组原样排；分组没有名字的并进「场景」
+    const groups: FlowSceneGroup[] = [];
+    for (const scene of await car.fetchFeedModes()) {
+      const name = scene.group || '场景';
+      let group = groups.find(item => item.name === name);
+      if (!group) groups.push(group = { id: `group-${groups.length}`, name, scenes: [] });
+      group.scenes.push({ id: scene.id, name: scene.name });
+    }
+    qishuiScenes = { account, at: Date.now(), groups };
+    return groups;
+  };
   const spotify = createSeedRadio({
     seeds: () => need(adapters.spotify, 'Spotify').fetchLikedSeeds(),
     radio: seed => need(adapters.spotify, 'Spotify').fetchRadioTracks(seed.sourceId),
@@ -275,10 +314,14 @@ export function createFlowProviders(http: HttpClient, adapters: FlowAdapters = {
     radio: seed => need(adapters.ytmusic, 'YouTube Music').fetchRadioTracks(seed.sourceId),
   });
   return {
-    'netease-fm': { pull: async cookie => {
-      const body = await readNeteaseRecommendation('personal_fm', cookie);
-      return tracks(body?.data, mapNeteaseRecommendation);
-    } },
+    'netease-fm': {
+      pull: async (cookie, options) => {
+        const query = neteaseFmQuery(options);
+        const body = query ? await readNeteaseRecommendation('personal_fm_mode', cookie, query) : await readNeteaseRecommendation('personal_fm', cookie);
+        return tracks(body?.data, mapNeteaseRecommendation);
+      },
+      scenes: async () => NETEASE_SCENE_GROUPS.map(group => ({ ...group, scenes: group.scenes.map(scene => ({ ...scene })) })),
+    },
     'qq-radio': { pull: async cookie => {
       const data = await qqRecommendationRpc(http, cookie, 'music.radioProxy.MbTrackRadioSvr', 'get_radio_track', { id: 99, num: 10 });
       return tracks(data?.tracks, mapQqRecommendation);
@@ -288,12 +331,13 @@ export function createFlowProviders(http: HttpClient, adapters: FlowAdapters = {
       return adapters.bodian.fetchRecommendations(cookie);
     } },
     'qishui-fm': {
-      pull: () => qishui.pull(),
-      reset: () => { qishuiRequests = 0; qishui.reset(); },
+      pull: (_cookie, options) => qishui.pull(options),
+      reset: () => { qishuiGeneration++; qishuiRequests = 0; qishui.reset(); },
+      scenes: () => readQishuiScenes(),
       ready: () => !!adapters.qishui?.car.loadCredential(),
     },
     'kugou-fm': {
-      pull: cookie => readKugouPersonalFm(http, cookie),
+      pull: (cookie, options) => readKugouPersonalFm(http, cookie, options),
       ready: cookie => !!parseKugouTicket(cookie)?.mobile,
     },
     'spotify-radio': { pull: () => spotify.pull(), reset: spotify.reset },

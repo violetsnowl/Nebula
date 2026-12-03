@@ -211,6 +211,7 @@
 .flow-source-pop {
   position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%);
   min-width: 224px; max-width: min(300px, 84vw); display: flex; flex-direction: column; gap: 2px; padding: 8px;
+  max-height: calc(100vh - 190px);
   border-radius: 18px; z-index: 60; animation: popFade 0.16s var(--ease-std);
 }
 .flow-source-divider {
@@ -236,12 +237,42 @@
 .flow-source-item-meta { font-size: 11px; color: var(--fg-3s); flex: none; }
 .flow-source-item.is-current .flow-source-item-meta { color: var(--acc-l); }
 
+/* 模式 / 场景：只在「当前正在放的那条推荐流」下面出现的纯文字行。字号同 .flow-source-item-meta，
+   选中用强调色并稍亮，其余是弱文字；hover 只让文字自己变亮（不加底色、圆形背景、框或发光）。 */
+.flow-mode-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px;
+  padding: 0 11px 5px 33px; text-align: left;
+}
+.flow-mode, .flow-scene {
+  --acc-l: var(--acc);
+  padding: 3px 0; border: 0; background: none; box-shadow: none; border-radius: 0;
+  color: var(--fg-3s); font: inherit; font-size: 11px; line-height: 1.4; white-space: nowrap; cursor: pointer;
+  transition: color 0.12s ease, --acc-l 1.4s ease;
+}
+.flow-mode:hover, .flow-scene:hover { color: var(--fg); background: none; box-shadow: none; }
+.flow-mode.is-open { color: var(--fg-2); }
+.flow-mode.is-on, .flow-scene.is-on { color: color-mix(in srgb, var(--acc-l) 84%, #fff); font-weight: 500; }
+.flow-mode.is-on:hover, .flow-scene.is-on:hover { color: color-mix(in srgb, var(--acc-l) 62%, #fff); }
+.flow-mode:focus-visible, .flow-scene:focus-visible { outline: none; color: var(--fg); }
+.flow-mode.is-on:focus-visible, .flow-scene.is-on:focus-visible { color: color-mix(in srgb, var(--acc-l) 62%, #fff); }
+
+/* 场景区：在弹层内展开；场景多（网易云约 44 个）时限高，用悬浮滚动条（useOverlayScrollbar） */
+.flow-scene-area {
+  display: flex; flex-direction: column; gap: 7px; flex: 0 1 auto; min-height: 72px;
+  max-height: min(216px, calc(100vh - 520px)); overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 0 4px; padding: 3px 11px 4px 33px; text-align: left;
+}
+.flow-scene-group { display: flex; flex-direction: column; gap: 1px; }
+.flow-scene-group-name { font-size: 11px; color: var(--fg-3s); opacity: 0.72; line-height: 1.5; }
+.flow-scene-words { display: flex; flex-wrap: wrap; gap: 0 13px; }
+.flow-scene { font-size: 12px; }
+
 .flow-retry { padding: 4px 8px; font-size: 12px; }
 @media (max-width: 820px) { .flow-lyrics-stage { display: none; } }
 @media (max-height: 540px) { .flow-stage { --flow-center: 42%; --flow-size: min(31vh,35vw); } }
 @media (prefers-reduced-motion: reduce) {
   .flow-orbit img, .flow-signal, .flow-source-caret, .flow-exit, .flow-controls > button, .flow-source-btn, .fls-line { transition: none; }
   /* 减弱动效时换色照旧过渡 */
-  .flow-signal, .flow-depth:not([data-moving]) .flow-signal, .flow-source-item { transition: --acc-l 1.4s ease; }
+  .flow-signal, .flow-depth:not([data-moving]) .flow-signal, .flow-source-item, .flow-mode, .flow-scene { transition: --acc-l 1.4s ease; }
   .river-probe .flow-signal, .flow-source-pop { animation: none; }
 }

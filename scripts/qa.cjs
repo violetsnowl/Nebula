@@ -2643,10 +2643,28 @@ async function main() {
         recommendEnabled: rec('recommendEnabled', () => ({ ok: true, data: true })),
         recommendSetEnabled: rec('recommendSetEnabled', (v) => ({ ok: true, data: v })),
         recommendConstellation: rec('recommendConstellation', unsupported),
-        recommendFlowOpen: rec('recommendFlowOpen', unsupported),
+        // 模式选择器用例（A8）才会置 window.__qaFlow：平台推荐流开会话时按模式给一批带前缀的桩曲目；其余用例仍是 unsupported
+        recommendFlowOpen: rec('recommendFlowOpen', (source, options) => {
+          const flow = window.__qaFlow;
+          if (!flow) return unsupported();
+          const key = options?.mode === 'scene' ? `scene-${options.scene}` : options?.mode ?? 'default';
+          const label = { default: '默认', familiar: '熟悉', explore: '探索' }[key] ?? key;
+          const id = `qa-flow-${++flow.n}`;
+          flow.queues[id] = [1, 2, 3, 4, 5].map((i) => ({
+            id: `netease:${key}-${i}`, title: `${label}曲${i}`, artist: '桩歌手', album: '', cover: '', duration: 200,
+            platform: 'netease', sourceId: `${key}-${i}`, originalUrl: '', fallbackUrl: '',
+          }));
+          return { ok: true, data: { status: 'open', state: { id, source, queue: flow.queues[id].slice(), history: [], status: 'ready', options: options ?? {} } } };
+        }),
         recommendFlowPeek: rec('recommendFlowPeek', unsupported),
         recommendFlowFill: rec('recommendFlowFill', unsupported),
-        recommendFlowTake: rec('recommendFlowTake', unsupported),
+        recommendFlowTake: rec('recommendFlowTake', (id) => {
+          const queue = window.__qaFlow?.queues[id];
+          if (!queue) return unsupported();
+          const track = queue.shift() ?? null;
+          return { ok: true, data: { track, state: { id, source: 'netease-fm', queue: queue.slice(), history: [], status: queue.length ? 'ready' : 'empty' } } };
+        }),
+        recommendFlowScenes: rec('recommendFlowScenes', unsupported),
         recommendFlowPlayed: rec('recommendFlowPlayed', () => ({ ok: true, data: true })),
         recommendFlowFeedback: rec('recommendFlowFeedback', () => ({ ok: true, data: true })),
         recommendFlowClose: rec('recommendFlowClose', () => ({ ok: true, data: true })),
@@ -2792,6 +2810,93 @@ async function main() {
     await rp.waitForFunction(() => document.querySelector('.app[data-flow]') === null, null, { timeout: 4000 }).catch(() => {});
     const a6 = await rp.evaluate(() => ({ flow: document.querySelector('.app[data-flow]') !== null }));
     recoCheck('A6', '点「回到星云」退回主舞台（data-flow 消失）', a6Label === '回到星云' && !a6.flow, { a6Label, ...a6 });
+
+    // A8 星流来源弹层的「模式 / 场景」选择器（网易云私人 FM）：模式行只在当前来源下面；点「熟悉」用带 mode 的请求重开会话，
+    // 当前曲不被换掉、胶囊标签带上「· 熟悉」，下一首来自新模式；空格在模式按钮上是选择而不是播放 / 暂停；场景区按组展开、选中生效、几何不出画面；选择记入本地偏好
+    await rp.evaluate(() => { window.__qaFlow = { n: 0, queues: {} }; });
+    await openLeftDock();
+    await orb.click();
+    await rp.waitForSelector('.flow-stage', { state: 'visible', timeout: 6000 }).catch(() => {});
+    await rp.waitForTimeout(500);
+    await rp.locator('.flow-source-btn').click();
+    await rp.locator('.flow-source-item', { hasText: '网易云私人 FM' }).click();
+    const a8Title = () => rp.evaluate(() => document.querySelector('.flow-current h2')?.textContent ?? '');
+    const a8Label = () => rp.evaluate(() => document.querySelector('.flow-source-label')?.textContent ?? '');
+    const a8Song = () => rp.evaluate(() => { const s = window.__nebula.player.getState(); return { id: s.song?.id ?? null, playing: !!s.playing }; });
+    const a8Opens = () => rp.evaluate(() => window.__qaRecommendCalls.filter((c) => c.name === 'recommendFlowOpen').map((c) => c.args[1] ?? null));
+    await rp.waitForFunction(() => /默认曲1/.test(document.querySelector('.flow-current h2')?.textContent ?? ''), null, { timeout: 6000 }).catch(() => {});
+    const before = { title: await a8Title(), song: await a8Song(), label: await a8Label() };
+    await rp.locator('.flow-source-btn').click();
+    const modes = await rp.evaluate(() => {
+      const row = document.querySelector('.flow-source-pop .flow-mode-row');
+      const prev = row?.previousElementSibling;
+      return {
+        rows: document.querySelectorAll('.flow-mode-row').length,
+        words: [...(row?.querySelectorAll('.flow-mode') ?? [])].map((b) => (b.textContent || '').trim()),
+        on: [...(row?.querySelectorAll('.flow-mode.is-on') ?? [])].map((b) => (b.textContent || '').trim()),
+        underActive: !!prev?.classList.contains('is-current') && /网易云私人 FM/.test(prev?.textContent ?? ''),
+        sceneArea: document.querySelectorAll('.flow-scene-area').length,
+      };
+    });
+    await rp.locator('.flow-mode', { hasText: '熟悉' }).click();
+    await rp.waitForFunction(() => /· 熟悉/.test(document.querySelector('.flow-source-label')?.textContent ?? ''), null, { timeout: 6000 }).catch(() => {});
+    await rp.waitForTimeout(400);
+    const familiar = { title: await a8Title(), song: await a8Song(), label: await a8Label(), opens: await a8Opens() };
+    const familiarOn = await rp.evaluate(() => [...document.querySelectorAll('.flow-mode.is-on')].map((b) => (b.textContent || '').trim()));
+    // 空格：在模式按钮上是「选择」，不切播放 / 暂停
+    const spaceBefore = await a8Song();
+    await rp.locator('.flow-mode', { hasText: '探索' }).focus();
+    await rp.keyboard.press('Space');
+    await rp.waitForFunction(() => /· 探索/.test(document.querySelector('.flow-source-label')?.textContent ?? ''), null, { timeout: 6000 }).catch(() => {});
+    await rp.waitForTimeout(300);
+    const space = { label: await a8Label(), song: await a8Song(), opens: await a8Opens(), title: await a8Title() };
+    // 场景区：点「场景」展开，按组排开；选一个即生效，几何都在画面内
+    await rp.locator('.flow-mode', { hasText: '场景' }).click();
+    await rp.waitForSelector('.flow-scene-area', { state: 'visible', timeout: 3000 }).catch(() => {});
+    const scenes = await rp.evaluate(() => {
+      const area = document.querySelector('.flow-scene-area');
+      const pop = document.querySelector('.flow-source-pop');
+      const r = (el) => { const b = el?.getBoundingClientRect(); return b ? { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) } : null; };
+      return {
+        groups: [...(area?.querySelectorAll('.flow-scene-group-name') ?? [])].map((n) => n.textContent),
+        words: area?.querySelectorAll('.flow-scene').length ?? 0,
+        scrolls: !!area && area.scrollHeight > area.clientHeight,
+        pop: r(pop), area: r(area), vw: innerWidth, vh: innerHeight,
+        exit: r(document.querySelector('.flow-exit')),
+      };
+    });
+    await rp.locator('.flow-scene', { hasText: '专注' }).click();
+    await rp.waitForFunction(() => /· 专注/.test(document.querySelector('.flow-source-label')?.textContent ?? ''), null, { timeout: 6000 }).catch(() => {});
+    await rp.waitForTimeout(300);
+    const scene = { label: await a8Label(), opens: await a8Opens(), on: await rp.evaluate(() => [...document.querySelectorAll('.flow-scene.is-on')].map((b) => b.textContent)) };
+    await rp.locator('.flow-mode', { hasText: '场景' }).click();
+    const collapsed = await rp.evaluate(() => document.querySelectorAll('.flow-scene-area').length);
+    const prefs = await rp.evaluate(() => localStorage.getItem('music-nebula.flow-modes'));
+    await rp.keyboard.press('Escape');
+    await rp.locator('button[aria-label="星流下一首"]').click();
+    await rp.waitForFunction(() => /scene-FOCUS曲1/.test(document.querySelector('.flow-current h2')?.textContent ?? ''), null, { timeout: 6000 }).catch(() => {});
+    const next = await a8Title();
+    const inView = (b) => !!b && b.l >= 0 && b.t >= 0 && b.r <= scenes.vw && b.b <= scenes.vh;
+    const a8Checks = {
+      start: before.title === '默认曲1' && before.label === '网易云私人 FM',
+      row: modes.rows === 1 && modes.underActive && modes.sceneArea === 0 && JSON.stringify(modes.words) === JSON.stringify(['推荐', '熟悉', '探索', '场景']) && JSON.stringify(modes.on) === JSON.stringify(['推荐']),
+      familiar: familiar.opens.length === 2 && JSON.stringify(familiar.opens[0]) === '{}' && JSON.stringify(familiar.opens[1]) === JSON.stringify({ mode: 'familiar' }) &&
+        familiar.title === before.title && familiar.song.id === before.song.id && familiar.label === '网易云私人 FM · 熟悉' && JSON.stringify(familiarOn) === JSON.stringify(['熟悉']),
+      space: space.opens.length === 3 && JSON.stringify(space.opens[2]) === JSON.stringify({ mode: 'explore' }) && space.label === '网易云私人 FM · 探索' &&
+        space.song.id === spaceBefore.id && space.song.playing === spaceBefore.playing && space.title === before.title,
+      scenes: JSON.stringify(scenes.groups) === JSON.stringify(['心情', '活动', '曲风', '语种']) && scenes.words === 42 && scenes.scrolls &&
+        inView(scenes.pop) && inView(scenes.area) && scenes.pop.t > scenes.exit.b,
+      scene: scene.opens.length === 4 && JSON.stringify(scene.opens[3]) === JSON.stringify({ mode: 'scene', scene: 'FOCUS' }) && scene.label === '网易云私人 FM · 专注' &&
+        JSON.stringify(scene.on) === JSON.stringify(['专注']) && collapsed === 0,
+      prefs: (() => { try { const p = JSON.parse(prefs); return p['netease-fm']?.mode === 'scene' && p['netease-fm']?.scene === 'FOCUS' && p['netease-fm']?.sceneName === '专注'; } catch { return false; } })(),
+      next: /scene-FOCUS曲1/.test(next),
+    };
+    recoCheck(
+      'A8',
+      '星流弹层模式 / 场景选择器：模式行只在当前来源下；点「熟悉」带 mode 重开且当前曲不换、胶囊带「· 熟悉」；空格选中；场景区按组展开、几何在画面内、选中生效并记入偏好',
+      Object.values(a8Checks).every(Boolean),
+      { a8Checks, before, modes, familiar, space, scenes, scene, collapsed, prefs, next },
+    );
     await ctx.close();
   }
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { CookieKey, CookieStore } from '../cookieStore';
 import type { Track } from '../types';
+import { flowModeKey, normalizeFlowOptions, type FlowOptions, type FlowSceneGroup } from '../../lib/recommendation/flowModes';
 import { readRecommendationFile, recommendationAccountKey, writeRecommendationFile } from './recommendationSnapshots';
 
 /** 星流来源 → 产出曲目的平台（也是 `Track.platform` 必须等于的值）。 */
@@ -12,7 +13,10 @@ export const flowSources = {
 export type FlowSource = keyof typeof flowSources;
 export type FlowFeedback = 'like' | 'dislike' | 'skip';
 export type FlowProvider = {
-  pull: (cookie: string) => Promise<Track[]>;
+  /** `options` 是会话的模式 / 场景（默认流是空对象）；提供者按来源自己的参数表翻译，不调任何反馈接口。 */
+  pull: (cookie: string, options?: FlowOptions) => Promise<Track[]>;
+  /** 有场景可选的来源：场景分组（网易云是内置清单，汽水读车机 `/feed/mode/`）。读不到抛错，前端只隐藏「场景」。 */
+  scenes?: (cookie: string) => Promise<FlowSceneGroup[]>;
   feedback?: (track: Track, action: FlowFeedback, cookie: string) => Promise<void>;
   /** 有状态的来源（种子、电台、读到一半的批次）：每开一个新会话前清空。 */
   reset?: () => void;
@@ -43,6 +47,8 @@ export type FlowState = {
   source: FlowSource;
   queue: Track[];
   history: FlowHistoryEntry[];
+  /** 本会话的模式 / 场景；默认流是空对象。 */
+  options?: FlowOptions;
   status: 'ready' | 'loading' | 'waiting' | 'empty' | 'unavailable' | 'ended';
   endReason?: 'empty' | 'duplicate' | 'upstream';
   retryAt?: number;
@@ -51,7 +57,7 @@ type Entry = FlowHistoryEntry & { account: string };
 type FeedbackEntry = { source: FlowSource; trackId: string; action: FlowFeedback; at: number; account: string };
 type Ledger = { history: Entry[]; feedback: FeedbackEntry[] };
 type Session = {
-  id: string; source: FlowSource; account: string; cookie: string;
+  id: string; source: FlowSource; account: string; cookie: string; options: FlowOptions; modeKey: string;
   queue: Track[]; seen: Set<string>; taken: Map<string, Track>; acknowledged: Set<string>;
   history: FlowHistoryEntry[]; errors: number; retryAt: number;
   result: 'ready' | 'empty' | 'unavailable'; pending?: Promise<void>;
@@ -104,7 +110,7 @@ export class RecommendationFlow {
 
   private state(session: Session): FlowState {
     const waiting = session.retryAt > this.now();
-    return { id: session.id, source: session.source, queue: [...session.queue], history: [...session.history],
+    return { id: session.id, source: session.source, queue: [...session.queue], history: [...session.history], options: { ...session.options },
       status: session.queue.length ? 'ready' : session.pending ? 'loading' : session.endReason ? 'ended' : waiting ? 'waiting' : session.result,
       ...(session.endReason ? { endReason: session.endReason } : {}),
       ...(waiting ? { retryAt: session.retryAt } : {}) };
@@ -114,17 +120,23 @@ export class RecommendationFlow {
     return this.current?.id === id ? this.current : undefined;
   }
 
-  async open(source: FlowSource): Promise<{status: 'notLoggedIn' | 'closed'} | {status: 'open'; state: FlowState}> {
+  /**
+   * 开会话。`rawOptions` 是模式 / 场景（缺省 = 默认流）；会话按「来源 + 账号 + 模式」区分：换模式不复用旧队列，
+   * 旧会话收掉、提供者先 `reset`，新会话从新模式的第一批开始。非法的模式 / 场景抛 `invalid-mode`。
+   */
+  async open(source: FlowSource, rawOptions?: unknown): Promise<{status: 'notLoggedIn' | 'closed'} | {status: 'open'; state: FlowState}> {
+    const options = normalizeFlowOptions(source, rawOptions);
+    const modeKey = flowModeKey(options);
     const cookie = this.cookies.getHeader(flowCookieKey(source));
     if (!cookie || this.providers[source]?.ready?.(cookie) === false) return { status: 'notLoggedIn' };
     const account = flowAccountKey(source, cookie);
-    if (this.current?.source === source && this.current.account === account) {
+    if (this.current?.source === source && this.current.account === account && this.current.modeKey === modeKey) {
       const existing = this.current;
       existing.cookie = cookie;
       await existing.pending;
       return this.current === existing ? { status: 'open', state: this.state(existing) } : { status: 'closed' };
     }
-    const session: Session = { id: randomUUID(), source, cookie, account,
+    const session: Session = { id: randomUUID(), source, cookie, account, options, modeKey,
       queue: [], seen: new Set(), taken: new Map(), acknowledged: new Set(), history: [], errors: 0, retryAt: 0, result: 'empty' };
     this.providers[source]?.reset?.();
     this.current = session;
@@ -135,6 +147,18 @@ export class RecommendationFlow {
   peek(id: string): FlowState | null {
     const session = this.session(id);
     return session ? this.state(session) : null;
+  }
+
+  /** 来源的场景分组；读不到（或来源没有场景）按 `unavailable`，登录不够用按 `notLoggedIn`，都不进会话、不写任何东西。 */
+  async scenes(source: FlowSource): Promise<{ status: 'ok'; groups: FlowSceneGroup[] } | { status: 'notLoggedIn' | 'unavailable' }> {
+    const cookie = this.cookies.getHeader(flowCookieKey(source));
+    if (!cookie || this.providers[source]?.ready?.(cookie) === false) return { status: 'notLoggedIn' };
+    const read = this.providers[source]?.scenes;
+    if (!read) return { status: 'unavailable' };
+    try {
+      const groups = (await read(cookie)).filter(group => group.scenes.length);
+      return groups.length ? { status: 'ok', groups } : { status: 'unavailable' };
+    } catch { return { status: 'unavailable' }; }
   }
 
   async fill(id: string): Promise<FlowState | null> {
@@ -203,7 +227,7 @@ export class RecommendationFlow {
         const predecessor = this.pulls.get(session.source);
         if (predecessor) await predecessor.catch(() => undefined);
         if (this.current !== session) return;
-        const request = this.providers[session.source].pull(this.cookies.getHeader(flowCookieKey(session.source)) ?? session.cookie);
+        const request = this.providers[session.source].pull(this.cookies.getHeader(flowCookieKey(session.source)) ?? session.cookie, session.options);
         this.pulls.set(session.source, request);
         let batch: Track[];
         try { batch = await request; } finally { this.pulls.delete(session.source); }

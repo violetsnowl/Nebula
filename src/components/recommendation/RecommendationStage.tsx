@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useVisualAtmosphere } from '../../hooks/background/VisualAtmosphereContext';
 import {
   flowLabels,
   flowLoginHints,
   flowSourcePlatform,
+  type FlowSelection,
   type RecommendationFlowView,
   type StarflowChannel,
 } from '../../hooks/recommendation/useRecommendationFlow';
 import type { AccountState } from '../../lib/accounts';
 import type { LyricLineUI } from '../../lib/lyrics';
+import { useOverlayScrollbar } from '../../lib/overlayScrollbar';
 import type { PlaylistMeta } from '../../lib/playlistTypes';
+import {
+  FLOW_MODE_LABELS,
+  FLOW_MODES,
+  NETEASE_SCENE_GROUPS,
+  flowSelectionLabel,
+  type FlowMode,
+  type FlowSceneGroup,
+} from '../../lib/recommendation/flowModes';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { platformMeta } from '../platforms';
 import { FlowAtmosphere } from './FlowAtmosphere';
@@ -31,7 +41,7 @@ type Props = {
   failed: boolean;
   sharedAtmosphere?: boolean;
   move: (step: -1 | 1) => void;
-  selectChannel: (channel: StarflowChannel, restart?: boolean) => void;
+  selectChannel: (channel: StarflowChannel, restart?: boolean, selection?: FlowSelection) => void;
   close: () => void;
 };
 
@@ -42,6 +52,16 @@ function modeHint(mode?: 'sequential' | 'random' | 'repeat-one'): string {
   if (mode === 'repeat-one') return '单曲';
   return '顺序';
 }
+
+/**
+ * 弹层里的模式词、场景词是原生按钮，全局空格快捷键（播放 / 暂停）会接管按钮上的空格：
+ * 这里自己在 keydown 里处理空格并 preventDefault（全局钩子见到已 preventDefault 的事件就跳过），空格 = 选中这一项。
+ */
+const activateOnSpace = (act: () => void) => (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+  if (event.key !== ' ' && event.code !== 'Space') return;
+  event.preventDefault();
+  if (!event.repeat) act();
+};
 
 function statusLine(view: RecommendationFlowView, failed: boolean): string {
   if (view.channel === 'playlist') {
@@ -84,6 +104,9 @@ export function RecommendationStage({
   const sourceMenuRef = useRef<HTMLDivElement>(null);
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [qishuiCarReady, setQishuiCarReady] = useState(false);
+  const [sceneOpen, setSceneOpen] = useState(false);
+  const [qishuiScenes, setQishuiScenes] = useState<FlowSceneGroup[]>([]);
+  const sceneRef = useRef<HTMLDivElement>(null);
   const { isCoverBackground } = useVisualAtmosphere();
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.current;
@@ -136,6 +159,21 @@ export function RecommendationStage({
     return () => { live = false; };
   }, [sourceMenuOpen]);
 
+  // 汽水的场景目录来自车机 `/feed/mode/`：开着汽水星流时，每次打开弹层读一次；读不到（或为空）就只隐藏「场景」。
+  const activeSource = view.channel === 'playlist' ? undefined : view.channel;
+  useEffect(() => {
+    if (!sourceMenuOpen || activeSource !== 'qishui-fm') return;
+    let live = true;
+    void window.nebulaAPI?.recommendFlowScenes?.('qishui-fm').then(result => {
+      if (live) setQishuiScenes(result?.ok && result.data.status === 'ok' ? result.data.groups : []);
+    }).catch(() => { if (live) setQishuiScenes([]); });
+    return () => { live = false; };
+  }, [sourceMenuOpen, activeSource]);
+
+  // 弹层收起或换了来源，场景区跟着收起
+  useEffect(() => { setSceneOpen(false); }, [sourceMenuOpen, activeSource]);
+  useOverlayScrollbar(sceneRef, sourceMenuOpen && sceneOpen);
+
   useEffect(() => {
     const node = stage.current;
     if (!node || hidden || blocked) return;
@@ -182,11 +220,26 @@ export function RecommendationStage({
     : view.source
       ? platformMeta(flowSourcePlatform[view.source]).logo || ''
       : '';
+  const selection = view.selection;
+  const modeLabel = isPlaylist ? '' : flowSelectionLabel(selection, selection?.sceneName);
   const activeLabel = isPlaylist
     ? currentPlaylist?.name || '当前歌单'
     : view.source
-      ? flowLabels[view.source]
+      ? modeLabel ? `${flowLabels[view.source]} · ${modeLabel}` : flowLabels[view.source]
       : '星流';
+
+  const sceneGroups = (source: FlowSource): FlowSceneGroup[] =>
+    source === 'netease-fm' ? [...NETEASE_SCENE_GROUPS] : source === 'qishui-fm' ? qishuiScenes : [];
+  const chooseMode = (source: FlowSource, mode: FlowMode) => {
+    if (mode === 'scene') { setSceneOpen(openNow => !openNow); return; }
+    setSceneOpen(false);
+    if ((selection?.mode ?? 'default') === mode) return;
+    selectChannel(source, false, mode === 'default' ? {} : { mode });
+  };
+  const chooseScene = (source: FlowSource, id: string, name: string) => {
+    if (selection?.mode === 'scene' && selection.scene === id) return;
+    selectChannel(source, false, { mode: 'scene', scene: id, sceneName: name });
+  };
 
   const canStepNext = isPlaylist ? hasNext : (!!view.state && !loading && !restart);
 
@@ -228,7 +281,14 @@ export function RecommendationStage({
               </svg>
             </button>
             {sourceMenuOpen && (
-              <div className="flow-source-pop glass-g3" role="listbox" aria-label="切换星流来源">
+              <div className="flow-source-pop glass-g3" role="listbox" aria-label="切换星流来源"
+                onKeyDown={(event) => {
+                  // 弹层里的来源行按空格 = 选中这一行（全局空格快捷键会跳过已 preventDefault 的事件；模式 / 场景词自己处理过）
+                  if ((event.key !== ' ' && event.code !== 'Space') || event.defaultPrevented) return;
+                  if (!(event.target instanceof HTMLButtonElement)) return;
+                  event.preventDefault();
+                  if (!event.repeat) event.target.click();
+                }}>
                 {hasPlaylist && (
                   <>
                     <button
@@ -267,26 +327,78 @@ export function RecommendationStage({
                   const logged = isLogged(source);
                   const meta = platformMeta(platform);
                   const active = view.channel === source;
+                  // 只有当前正在放的那条推荐流有模式行；其余行点一下仍是切来源
+                  const groups = active ? sceneGroups(source) : [];
+                  const modes = active ? (FLOW_MODES[source] ?? []).filter(mode => mode !== 'scene' || groups.length > 0) : [];
                   return (
-                    <button
-                      key={source}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      className={`flow-source-item${active ? ' is-current' : ''}${!logged ? ' is-unlogged' : ''}`}
-                      onClick={() => {
-                        setSourceMenuOpen(false);
-                        if (!active) selectChannel(source);
-                      }}
-                    >
-                      <span className="flow-source-item-main">
-                        {meta.logo ? <img src={meta.logo} alt="" className="flow-source-logo" /> : null}
-                        <span className="flow-source-item-name">{flowLabels[source]}</span>
-                      </span>
-                      <span className="flow-source-item-meta">
-                        {active ? '当前' : !logged ? (source === 'qishui-fm' ? '未授权' : '未登录') : ''}
-                      </span>
-                    </button>
+                    <Fragment key={source}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={`flow-source-item${active ? ' is-current' : ''}${!logged ? ' is-unlogged' : ''}`}
+                        onClick={() => {
+                          setSourceMenuOpen(false);
+                          if (!active) selectChannel(source);
+                        }}
+                      >
+                        <span className="flow-source-item-main">
+                          {meta.logo ? <img src={meta.logo} alt="" className="flow-source-logo" /> : null}
+                          <span className="flow-source-item-name">{flowLabels[source]}</span>
+                        </span>
+                        <span className="flow-source-item-meta">
+                          {active ? '当前' : !logged ? (source === 'qishui-fm' ? '未授权' : '未登录') : ''}
+                        </span>
+                      </button>
+                      {modes.length > 0 && (
+                        <div className="flow-mode-row" role="group" aria-label="星流模式">
+                          {modes.map(mode => {
+                            const on = (selection?.mode ?? 'default') === mode;
+                            const act = () => chooseMode(source, mode);
+                            return (
+                              <button
+                                key={mode}
+                                type="button"
+                                className={`flow-mode${on ? ' is-on' : ''}${mode === 'scene' && sceneOpen ? ' is-open' : ''}`}
+                                aria-pressed={on}
+                                aria-expanded={mode === 'scene' ? sceneOpen : undefined}
+                                onClick={act}
+                                onKeyDown={activateOnSpace(act)}
+                              >
+                                {FLOW_MODE_LABELS[mode]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {active && sceneOpen && groups.length > 0 && (
+                        <div className="flow-scene-area" ref={sceneRef} role="group" aria-label="星流场景">
+                          {groups.map(group => (
+                            <div className="flow-scene-group" key={group.id}>
+                              <span className="flow-scene-group-name">{group.name}</span>
+                              <div className="flow-scene-words">
+                                {group.scenes.map(scene => {
+                                  const on = selection?.mode === 'scene' && selection.scene === scene.id;
+                                  const act = () => chooseScene(source, scene.id, scene.name);
+                                  return (
+                                    <button
+                                      key={scene.id}
+                                      type="button"
+                                      className={`flow-scene${on ? ' is-on' : ''}`}
+                                      aria-pressed={on}
+                                      onClick={act}
+                                      onKeyDown={activateOnSpace(act)}
+                                    >
+                                      {scene.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </Fragment>
                   );
                 })}
               </div>

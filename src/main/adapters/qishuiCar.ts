@@ -630,20 +630,46 @@ export class QishuiCar {
 
   /**
    * 私人推荐流：车机 `/feed/song-tab/`（接口、请求体形状参考 MIT 许可的 qishui-music-api 的 `feed` 操作与 Folia 的汽水推荐，代码自写）。
-   * 只读：`played_media` 恒为空，不带场景 / 偏好，不调用任何不喜欢 / 红心接口。
-   * `requests` 是本次流里已成功的请求数（决定首次请求标记与请求计数）；走公共读取（客户端令牌 + 账号 user_id），不用签名票据。
-   * 没有车机授权记录抛 auth-required；返回原始曲目条目，映射在推荐服务里。
+   * 只读：`played_media` 恒为空，不调用任何不喜欢 / 红心接口。
+   * `requests` 是本次流里已成功的请求数（决定首次请求标记与请求计数）；`options` 是模式：`preference`（`familiar` 熟悉 / `fresh` 探索）
+   * 或 `scene`（`/feed/mode/` 给的场景 id，数字），两者互斥，`selectedAt` 是选中场景的时刻（同一场景里保持不变）。
+   * 走公共读取（客户端令牌 + 账号 user_id），不用签名票据。没有车机授权记录抛 auth-required；返回原始曲目条目，映射在推荐服务里。
    */
-  async fetchFeedItems(requests: number, count = 20): Promise<any[]> {
+  async fetchFeedItems(requests: number, count = 20, options: { scene?: string; preference?: string; selectedAt?: number } = {}): Promise<any[]> {
     const credential = this.loadCredential();
     if (!credential) throw new CarError('auth-required', '没有车机授权', undefined, 'credential');
+    const { scene, preference, selectedAt } = options;
+    if (preference != null && (typeof preference !== 'string' || !/^[a-z][a-z_]{0,31}$/.test(preference))) throw new CarError('invalid-response', '偏好无效', undefined, 'input');
+    if (scene != null && preference) throw new CarError('invalid-response', '场景与偏好不能同时给', undefined, 'input');
+    if (scene != null && (!/^\d{1,18}$/.test(String(scene)) || !Number.isSafeInteger(Number(scene)))) throw new CarError('invalid-response', '场景无效', undefined, 'input');
     const data = await this.publicRead('/feed/song-tab/', credential, {
       played_media: [], is_first_request: requests === 0, with_client_cache: requests !== 0, is_did_first_request: false, count,
-      feed_preference: { scene_mode_id: null, scene_mode_select_time: null, preference_mode: null,
+      feed_preference: { scene_mode_id: scene == null ? null : Number(scene), scene_mode_select_time: scene == null ? null : selectedAt ?? this.now(),
+        preference_mode: preference || null,
         total_request_count: requests + 1, preference_mode_request_count: requests + 1, current_mode_request_count: requests + 1 },
     });
     if (!Array.isArray(data.items)) throw new CarError('invalid-response', '推荐流缺少曲目', undefined, 'feed');
     return data.items.filter((item: any) => !item?.type || item.type === 'track');
+  }
+
+  /**
+   * 私人推荐流的场景目录：车机 `/feed/mode/`，平台按分组（`feed_mode_block[].title`）给出场景（`scene_mode_id` + `text`）。
+   * 只读公共接口；目录缺失抛 invalid-response（调用方只隐藏「场景」），明确为空的目录是合法的空表。
+   */
+  async fetchFeedModes(): Promise<{ id: string; name: string; group: string }[]> {
+    const credential = this.loadCredential();
+    if (!credential) throw new CarError('auth-required', '没有车机授权', undefined, 'credential');
+    const data = await this.publicRead('/feed/mode/', credential, {});
+    if (!Array.isArray(data.feed_mode_block)) throw new CarError('invalid-response', '场景目录缺失', undefined, 'feed');
+    const seen = new Set<string>();
+    return data.feed_mode_block.flatMap((block: any) => (Array.isArray(block?.feed_mode) ? block.feed_mode : []).flatMap((item: any) => {
+      const mode = item?.entity?.feed_mode;
+      const id = mode?.scene_mode?.scene_mode_id;
+      const name = String(mode?.text ?? '').trim();
+      if (id == null || !/^\d{1,18}$/.test(String(id)) || !name || seen.has(String(id))) return [];
+      seen.add(String(id));
+      return [{ id: String(id), name, group: String(block?.title ?? '').trim() }];
+    }));
   }
 
   // ----- 取链 -----

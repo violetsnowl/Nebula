@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { KUGOU_MOBILE_APPID, KUGOU_MOBILE_CLIENTVER, kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouParamsKey, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
 import type { HttpClient } from '../http';
 import type { Track } from '../types';
+import type { FlowOptions } from '../../lib/recommendation/flowModes';
 import type { ConstellationTrackList } from './recommendationSnapshots';
 import { mapKugouCardRecommendation, mapKugouRecommendation } from './recommendationTracks';
 
@@ -111,15 +112,16 @@ export async function readKugouRanks(http: HttpClient, cookie: string): Promise<
  * 接口 `/v2/personal_recommend` 是读写混用的：`action` 可取 play / login / garbage（不喜欢）/ click_red（红心）/ black_singer / download 等。
  * 这里只发 Folia 默认的取下一批形态：`action=play`，不带 hash / songid / playtime / cur_mark / is_overplay，
  * 即没有任何「正在播哪首、播了多久、喜不喜欢」的上报，也不调用任何反馈动作。
+ * `mode`：默认 `normal`（推荐），选「小众」发 `small`；`peak`（30 秒高潮）、`radio` 与歌曲池不接。
  */
-export async function readKugouPersonalFm(http: HttpClient, cookie: string): Promise<Track[]> {
+export async function readKugouPersonalFm(http: HttpClient, cookie: string, options?: FlowOptions): Promise<Track[]> {
   const ticket = parseKugouTicket(cookie);
   if (!ticket?.mobile) throw new Error('酷狗私人 FM 需要手机扫码登录');
   const time = Date.now();
   const body = {
     appid: KUGOU_MOBILE_APPID, clienttime: time, mid: ticket.mid, action: 'play', recommend_source_locked: 0, song_pool_id: 0,
     callerid: 0, m_type: 1, platform: 'ios', area_code: 1, remain_songcnt: 0, clientver: KUGOU_MOBILE_CLIENTVER,
-    is_overplay: 0, mode: 'normal', fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a', key: kugouParamsKey(time),
+    is_overplay: 0, mode: options?.mode === 'small' ? 'small' : 'normal', fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a', key: kugouParamsKey(time),
     userid: ticket.userid, kguid: ticket.userid, token: ticket.token,
   };
   const params = kugouCommonParams(ticket);

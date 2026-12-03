@@ -10,16 +10,20 @@ export const FLOW_BATCH = 8;
 const RADIOS_PER_PULL = 2;
 
 export type StatefulPull = { pull: () => Promise<Track[]>; reset: () => void };
+export type BufferedFeed<Options = undefined> = { pull: (options?: Options) => Promise<Track[]>; reset: () => void };
 
-/** 一次读一大批、分次交出：读不到整批就让错误原样抛出（会话按冷却处理）。 */
-export function createBufferedFeed(read: () => Promise<Track[]>, batch = FLOW_BATCH): StatefulPull {
+/**
+ * 一次读一大批、分次交出：读不到整批就让错误原样抛出（会话按冷却处理）。
+ * `read` 收到本次拉取的模式选项（会话换模式前一定先 `reset`，所以余下的批次不会混进别的模式）。
+ */
+export function createBufferedFeed<Options = undefined>(read: (options?: Options) => Promise<Track[]>, batch = FLOW_BATCH): BufferedFeed<Options> {
   let generation = 0;
   let left: Track[] = [];
   return {
-    pull: async () => {
+    pull: async options => {
       const mine = generation;
       if (!left.length) {
-        const more = await read();
+        const more = await read(options);
         if (mine !== generation) return [];
         left = more;
       }

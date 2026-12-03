@@ -330,6 +330,15 @@
 - **令牌轮换 / 票据续期的来源不能拿登录记录当账号**：Spotify / YouTube Music 的访问令牌每小时换，汽水车机票据续期会换整串 JSON。`flowAccountKey` 对前两者用常量、对汽水用票据里的 `userId`，登录记录变化只要仍登录且账号没变，既不关会话也不清历史；登出才清。
 - **有状态来源要在新会话前清空**：种子、读到一半的电台、没交完的批次都在提供者闭包里，`FlowProvider.reset` 在开新会话时调用；读取开始后被重置的请求回来要丢弃（`createBufferedFeed` / `createSeedRadio` 里用代数判断）。单次 `pull` 最多交 8 首：会话队列上限 12、低于 3 首才补货，一次给太多会被丢掉且上游不会重发。
 
+### 星流「模式 / 场景」选择器（2026-12-02）
+
+- **网易云 `personal_fm_mode` 是同一个接口**（`/api/v1/radio/get`，多带 `mode` / `submode`），每批仍是 3 首；`limit` 传了也被上游忽略。默认流继续走原来的 `personal_fm`，不改成带 `mode=DEFAULT`（零变化）。`submode` 只在 `SCENE_RCMD` 下有意义。场景 id（`FOCUS`、`RAP` 等 42 个）是网易云自己的参数，清单内置在 `src/lib/recommendation/flowModes.ts`，没有读场景的接口。
+- **汽水场景目录只有一组**：副本的 `/feed/mode/`（`feed_mode_block`）只回一个 `场景音乐` 块、45 个场景，不是预想的多组；前端按平台给的分组名原样排，没名字的并进「场景」。场景与偏好（熟悉 / 探索）在请求体里互斥；`scene_mode_select_time` 应在同一场景内保持不变（我们在新会话第一次请求时记一次）。目录按车机账号缓存 10 分钟，读不到只隐藏「场景」。
+- **会话换模式要等旧读取结束**：同一平台同一时间只有一次读取（`RecommendationFlow.pulls` 单飞），新会话的第一次读取排在旧会话在途读取之后；旧读取结果因会话已换而丢弃。汽水的请求计数在提供者里，`reset` 后迟到的旧读取不能再给新会话的计数加一（用代际号挡）。测试里别在「旧读取卡住」时 `await` 新会话的 `open`，会死等。
+- **全局空格会吃掉弹层里按钮的空格**：`usePlaybackShortcuts` 对原生按钮的空格在 keydown 与 keyup 都 `preventDefault`（避免「切一次 + 按钮再点一次」抵消）。弹层里要让空格选中某项，按钮自己在 `onKeyDown` 里处理空格并 `preventDefault`（全局钩子见到 `defaultPrevented` 的 keydown 就跳过），keyup 由全局钩子拦掉、不会再多点一次。星流来源弹层里原有的来源行（`.flow-source-item`）没做这个处理，空格仍是切播放 / 暂停。
+- **河流键要稳**：`FlowRiver` 以 `view.riverKey` 作 React `key`，会话 id 变化会让整条河流重挂。换模式新开的会话沿用旧会话的河流键（`Session.riverKey`），否则换模式会闪一下。
+- **前端选择偏好只存模式 id + 场景名**（`music-nebula.flow-modes`）：汽水场景名来自平台目录，不在内置清单里，存下名字才能在目录还没读到时给胶囊写「汽水私人 FM · 驾车」。
+
 ### Wallpaper Engine 实时场景（2026-11-29，#335–#337）
 
 - **WE 命令行不接受负坐标**：`-playInWindow` 时 `-x / -y` 给负数，窗口会被放到 (0, 0)。要放到屏幕外，只能等窗口出来后自己 `SetWindowPos`。完全移出屏幕可能被 WE 判为不可见而停渲染，所以只留 1 像素（#336）。
