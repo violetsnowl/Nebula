@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   qishuiCarLogout: () => ipcRenderer.invoke('nebula:login:qishui-car:logout'),
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
+  appVersion: () => ipcRenderer.invoke('nebula:app-version'),
   wallpaperList: () => ipcRenderer.invoke('nebula:wallpaper:list'),
   wallpaperSet: (id) => ipcRenderer.invoke('nebula:wallpaper:set', { id }),
   wallpaperSaveClip: (id, data) => ipcRenderer.invoke('nebula:wallpaper:save-clip', { id, data }),

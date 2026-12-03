@@ -1774,6 +1774,11 @@ export const AccountDock = memo(function AccountDock({
   onPinChange,
 }: AccountDockProps) {
   const [openRow, setOpenRow] = useState<'login' | 'settings' | null>(null);
+  // 关于页的版本号：主进程 app.getVersion()；浏览器预览里没有桌面接口，就不显示版本
+  const [appVersion, setAppVersion] = useState('');
+  useEffect(() => {
+    void window.nebulaAPI?.appVersion?.().then((v) => setAppVersion(String(v || ''))).catch(() => {});
+  }, []);
   const [settingsPage, setSettingsPage] = useState<DockSettingsPage>('lyrics');
   const [pickOpen, setPickOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -2382,7 +2387,7 @@ export const AccountDock = memo(function AccountDock({
       <p className="rp-foot">
         下次打开会回到这次的歌单和正在播放的歌
         <br />
-        天琴 Lyrae v0.1.0
+        天琴 Lyrae{appVersion ? ` v${appVersion}` : ''}
       </p>
     </>
   );

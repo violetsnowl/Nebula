@@ -29,6 +29,10 @@ const {
   parseQqRights,
   mapQualityTo,
   NeteaseAdapter,
+  isBlockedNcmModule,
+  guardNcmCall,
+  callNcmModule,
+  callNcmSafe,
 } = require('../dist-main/index.cjs');
 
 let failed = 0;
@@ -242,6 +246,29 @@ check('CookieStore 持久化/隔离/清理', () => {
   assert.strictEqual(reloaded.getHeader('qq'), undefined, '平台间隔离');
   reloaded.clear('netease');
   assert.strictEqual(new CookieStore().getHeader('netease'), undefined);
+});
+
+// ---------- 5b) 网易云「解灰」防护闸（不绕过付费权限的红线） ----------
+check('解灰闸：名字含 match / unblock 的模块一律拒绝，我们用到的不误伤', () => {
+  for (const name of ['song_url_match', 'SONG_URL_MATCH', 'unblock', 'audio_match', 'cloud_match', 'search_match', 'search_multimatch']) {
+    assert.strictEqual(isBlockedNcmModule(name), true, `${name} 应被拒绝`);
+    assert.throws(() => guardNcmCall(name, {}), /已被禁用/);
+  }
+  for (const name of ['song_url_v1', 'song_url', 'song_detail', 'cloudsearch', 'login_qr_key', 'login_qr_check', 'user_account', 'user_playlist', 'artist_songs', 'album', 'recommend_category_songs', 'homepage_block_page']) {
+    assert.strictEqual(isBlockedNcmModule(name), false, `${name} 不应被拒绝`);
+  }
+});
+
+check('解灰闸：入参里的 unblock 字段被删掉，其余原样，且不改原对象', () => {
+  const query = { id: 1, level: 'exhigh', unblock: 'true', Unblock: true, cookie: 'MUSIC_U=x' };
+  const clean = guardNcmCall('song_url_v1', query);
+  assert.deepStrictEqual(clean, { id: 1, level: 'exhigh', cookie: 'MUSIC_U=x' });
+  assert.strictEqual(query.unblock, 'true', '不改调用方的对象');
+});
+
+checkAsync('解灰闸：callNcmModule 拒绝解灰模块，callNcmSafe 返回 null（不发请求）', async () => {
+  await assert.rejects(() => callNcmModule('song_url_match', { id: 1 }), /已被禁用/);
+  assert.strictEqual(await callNcmSafe('song_url_match', { id: 1 }), null);
 });
 
 // ---------- 6) 歌单链接解析 ----------

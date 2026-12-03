@@ -83,6 +83,28 @@ export function primeNcmApi(): void {
   void privateLogs.run(true, ensureBoot);
 }
 
+/**
+ * 解灰防护闸：网易云接口库自带 unblockmusic-utils（从别的音源找替代链接绕过付费），违反「不绕过付费权限」红线。
+ * 我们的代码不调用它，这里让它不可能被误触发：名字含 match / unblock 的模块一律拒绝
+ * （song_url_match 是解灰；audio_match / cloud_match / search_match / search_multimatch 我们没用，一并挡掉），
+ * 并且 song_url_v1 一类模块的入参里不许带 unblock 字段。名字不分大小写比对（Windows 文件系统不区分大小写）。
+ */
+const BLOCKED_NCM_MODULE = /match|unblock/i;
+
+export function isBlockedNcmModule(name: string): boolean {
+  return BLOCKED_NCM_MODULE.test(name);
+}
+
+/** 过闸：被拒绝的模块直接抛错（不会加载它），其余返回去掉了 unblock 字段的入参副本。 */
+export function guardNcmCall(name: string, query: Record<string, unknown>): Record<string, unknown> {
+  if (isBlockedNcmModule(name)) throw new Error(`网易云接口模块 ${name} 已被禁用`);
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (key.toLowerCase() !== 'unblock') clean[key] = value;
+  }
+  return clean;
+}
+
 function loadModule(name: string): NcmModule {
   return require_(`${PKG}/module/${name}.js`) as NcmModule;
 }
@@ -92,13 +114,14 @@ export async function callNcmModule(
   name: string,
   query: Record<string, unknown>,
 ): Promise<NcmModuleResult> {
+  const safeQuery = guardNcmCall(name, query);
   installTransport();
   return privateLogs.run(true, () => withRequestScope(12000, async () => {
     await ensureBoot();
     throwIfCancelled();
     const fn = loadModule(name);
     const request = require_(`${PKG}/util/request.js`) as unknown;
-    return fn(query, request);
+    return fn(safeQuery, request);
   }));
 }
 

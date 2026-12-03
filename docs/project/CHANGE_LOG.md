@@ -6,6 +6,19 @@
 
 ---
 
+## #389 — 2026-12-03 — 发布第 1 步 A2：单实例锁、版本号读真实值、网易云「解灰」防护闸
+
+- 目标：打包前的三件小事，各自独立，合成一次提交。
+- 改动点：
+  - 单实例锁（`electron/main.cjs`）：`app.requestSingleInstanceLock()` 放在 userData 路径确定之后、加载后端和起任何本地服务之前（锁跟 userData 目录绑定，放早了会在默认的 `%APPDATA%\Lyrae` 里建锁、和用户开着的天琴互相锁住）。拿不到锁的第二个实例立刻 `app.quit()` 并停止往下执行，不建窗口、不起服务；第一个实例在 `second-instance` 里把窗口恢复并拉到前面。
+  - 版本号（`main.cjs` / `preload.cjs` / `ipcClient.ts` / `AccountDock.tsx`）：新增 IPC `nebula:app-version`（返回 `app.getVersion()`），关于页「天琴 Lyrae v…」读它；没有桌面接口的浏览器预览里不显示版本。以后自动更新认的也是 `app.getVersion()`，壳子和界面只有一个版本来源。
+  - 解灰防护闸（`src/main/ncm/ncmApi.ts`）：网易云接口库自带的 `@neteasecloudmusicapienhanced/unblockmusic-utils`（从别的音源找替代链接）违反「不绕过付费权限」红线。我们的代码没调用，现在让它不可能被误触发——`callNcmModule` 入口拒绝名字含 `match` / `unblock` 的模块（不分大小写，不会去加载它），并删掉入参里的 `unblock` 字段（`song_url_v1` 带 `unblock=true` 就会走解灰）。库里 `unblockmusic-utils` 的引用点只有 `module/song_url_match.js`、`module/song_url_v1.js`（顶部无条件 require，`unblock=true` 才调用）、`server.js`（Express 服务，我们不加载），名字不含这两个词的没有漏网。
+  - 回归：`backend-smoke.mjs` 新增 3 项（拒绝清单 + 我们用到的模块不误伤、unblock 字段被删且不改原对象、`callNcmSafe('song_url_match')` 返回 null 不发请求）。
+- 验证：`pnpm build`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`、`pnpm qa:electron`（`isolatedProfile: true`）全绿。单实例在安装后的真实进程里的表现见第 1 步 A 的验收。
+- 遗留与风险：被一刀切挡掉的 `audio_match` / `cloud_match` / `search_match` / `search_multimatch` 我们都没用；将来真要用其中某个（比如搜索的多重匹配），要在 `guardNcmCall` 里单开例外。
+
+---
+
 ## #388 — 2026-12-03 — 修复数据目录搬迁误判：空的 Lyrae 目录让旧数据没被搬过来
 
 - 现象：用户运行 #386 后打开软件是全新界面，像数据全没了。真实数据其实原样在 `%APPDATA%\music-nebula`（552 MB），一点没丢。

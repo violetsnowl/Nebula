@@ -19,6 +19,14 @@ if (!app.commandLine.hasSwitch('user-data-dir') && userDataIsDefault) {
   app.setPath('userData', loc.dir);
 }
 
+// 单实例锁：锁跟 userData 目录绑定（Windows 上在该目录里建锁），所以必须在上面确定 userData 之后拿；
+// 也必须在加载后端、起任何本地服务之前。拿不到锁说明同一份资料已经有一个天琴在跑，
+// 第二个进程立刻退出，不建窗口、不起服务（顶层 return：CommonJS 模块允许）。
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  return;
+}
+
 // 后端统一出口（esbuild 打包产物，见 package.json build:main）
 const {
   registerIpcHandlers,
@@ -97,6 +105,14 @@ const UA =
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 /** 主窗口引用（供子窗口回传背景设置）。 */
 let mainWindow = null;
+// 又启动了一次天琴：把已有窗口恢复并拉到前面（第二个进程已在上面自己退出）
+app.on('second-instance', () => {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+});
 /** 内嵌页面宿主：第三方登录页 / 验证页都显示在主窗口自己的弹窗里，不另开带系统标题栏的窗口。 */
 const sheetHost = createSheetHost({ WebContentsView, ipcMain, getMainWindow: () => mainWindow });
 
@@ -872,6 +888,7 @@ app.whenReady().then(async () => {
     },
   });
   ipcMain.handle('nebula:open-local-directory', handleOpenLocalDirectory);
+  ipcMain.handle('nebula:app-version', () => app.getVersion());
   ipcMain.handle('nebula:open-external', (_event, payload) => {
     const url = String(payload?.url ?? '');
     if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^(javascript|data):/i.test(url)) {

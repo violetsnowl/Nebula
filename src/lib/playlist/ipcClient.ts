@@ -335,6 +335,8 @@ export interface DesktopApi {
   qishuiCarLogout?: () => IpcResult<boolean>;
   openLocalDirectory: () => IpcResult<{ tracks: DesktopTrack[]; canceled?: boolean }>;
   openExternal: (url: string) => IpcResult<boolean>;
+  /** 应用真实版本号（主进程 app.getVersion()，与自动更新认的是同一个来源）。 */
+  appVersion?: () => Promise<string>;
   wallpaperList: () => IpcResult<DesktopWallpaperItem[]>;
   wallpaperSet: (id: string) => IpcResult<DesktopWallpaperSetResult>;
   wallpaperSaveClip: (id: string, data: Uint8Array) => IpcResult<{ saved: boolean; clipUrl: string }>;
