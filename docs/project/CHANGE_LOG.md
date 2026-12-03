@@ -6,6 +6,28 @@
 
 ---
 
+## #390 — 2026-12-03 — 发布第 1 步 A1：本地干净打包（electron-builder，Windows 先过）
+
+- 目标：能从仓库一条命令（`pnpm package:win`）打出 NSIS 安装包；Mac / Linux 配置先写对，留给第 3 步 CI。
+- 改动点：
+  - 依赖：devDependency 加 `electron-builder@26.18.0`（pnpm 的 node-linker 不动）。
+  - 依赖清单：`build/app-deps/package.json` + `package-lock.json`（打包只读，不改写；要升级时单独手动重新生成）。列的是后端 bundle 之外、运行时要按包读的 4 个包：`@neteasecloudmusicapienhanced/api`、`qrcode`、`kuromoji`，外加 `music-metadata`——简报只列了前三个，但 `electron/main.cjs` 本地音乐导入在运行时 `import('music-metadata')`，不带它打出来的包导入本地音乐会报错。版本范围与根 `package.json` 一致；锁文件里 `music-metadata` 解析为 11.16.1（网易云库自己要 ^11.16.1，npm 去重成一份），开发环境（pnpm）里是 11.14.0。
+  - `scripts/package-app.mjs`：按顺序——清空 `lyrae-dist/staging` → 拷依赖清单 → `npm ci --omit=dev` → 装完再改写暂存目录的 `package.json`（名字 / 版本 / main / 描述取自根；保留 dependencies）→ 拷运行时文件（`dist/`、`dist-main/`、`electron/*.cjs`、`src/main/login/qishui-sign-engine/`、`build/icon.*`，相对位置与仓库一致）→ 调 electron-builder。下载缓存（`ELECTRON_CACHE` / `ELECTRON_BUILDER_CACHE` / `npm_config_cache`）由脚本在自己的进程里指到 `E:\devtools`，不改系统环境变量；产物与暂存目录在仓库外的同级目录 `lyrae-dist/`（可用 `LYRAE_DIST_DIR`、`LYRAE_CACHE_ROOT` 覆盖）。`electronVersion` 从 `node_modules/electron/package.json` 读出传入；`electronDist` 只在「本机打 Windows」时传，不写进配置。
+  - `build/electron-builder.config.cjs`（选 cjs 而不是 yml：electronVersion / 输出目录 / electronDist 都是打包时才知道的值，且要写注释）：appId `top.lyrae.app`、productName `Lyrae`；`files` 显式列出运行时目录；`asarUnpack` 只有 `node_modules/kuromoji/dict/**`；NSIS 一键安装、`perMachine: false`、`deleteAppDataOnUninstall: false`（显式）、快捷方式名「天琴」、卸载显示名「天琴 Lyrae」、不写 `publisherName`；Mac 配 dmg + zip 的 arm64 / x64、ad-hoc 签名（`identity: "-"`）、`hardenedRuntime: false`；Linux 配 AppImage。
+  - 根 `package.json`：加 `description`（取自 README 标语）和三个脚本 `package:win` / `package:mac` / `package:linux`。
+  - 暂存 `package.json` 的 `author`：根 `package.json` 还没有，脚本暂时兜底为 `Lyrae`，否则 exe 的「公司名」会留着 Electron 自带的 GitHub, Inc.，安装信息的发布者也是空的。要换成正式主体名时，在根 `package.json` 加 `author` 即可。
+- 验证：
+  - `pnpm package:win` 从零（先删 staging / 产物）跑通；`pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron` 全绿（本步没动 `src/` 与 `electron/`，后两项与 #389 同树）。
+  - 安装包实测（静默安装到 `%LOCALAPPDATA%\Programs\Lyrae`，全程带 `--user-data-dir=` 测试目录，没碰 `%APPDATA%\Lyrae`）：窗口标题「天琴」、主界面渲染、关于页版本号读真实值、网易云二维码、不登录搜索、汽水签名引擎页面加载、kuromoji 罗马音转写、主进程日志无 `Cannot find module` / `ENOENT`、单实例（第二个进程自己退出、窗口数不变）、关窗口后无进程残留、开始菜单和桌面快捷方式「天琴」、`/S` 静默卸载干净。
+  - 网易云接口库不需要 unpack（在 asar 里照常加载模块）；汽水签名引擎不需要 unpack（本地 HTTP 服务在 asar 里读得到）。
+- 遗留与风险：
+  - 安装目录的实际大小写是 `...\Programs\lyrae`（NSIS 一键安装取 `name` 而不是 `productName`），Windows 不区分大小写，路径等价。
+  - NSIS 卸载器是异步自删：目录约 5 秒、快捷方式约 6 秒才消失，卸载后要等 8 秒以上再检查。
+  - 打包没签名：Windows 会有 SmartScreen 提示，自动更新的签名校验暂时用不了。
+  - 打包过程会在 C 盘系统临时目录里短暂放 electron-builder 的中间文件（`%TEMP%\t-*`），用完即删；没有往 C 盘缓存目录写东西。
+
+---
+
 ## #389 — 2026-12-03 — 发布第 1 步 A2：单实例锁、版本号读真实值、网易云「解灰」防护闸
 
 - 目标：打包前的三件小事，各自独立，合成一次提交。

@@ -1,6 +1,7 @@
 {
   "name": "lyrae",
   "productName": "Lyrae",
+  "description": "A visual music player where music becomes space.",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -24,6 +25,9 @@
     "qa:desktop-play": "node scripts/desktop-play-smoke.mjs",
     "preview": "vite preview",
     "icons": "node scripts/export-icons.mjs",
+    "package:win": "pnpm build:desktop && node scripts/package-app.mjs --win",
+    "package:mac": "pnpm build:desktop && node scripts/package-app.mjs --mac",
+    "package:linux": "pnpm build:desktop && node scripts/package-app.mjs --linux",
     "qa": "node scripts/check-arch.mjs && node scripts/ui-playback-regression.cjs && node scripts/sections-regression.mjs && node scripts/qa.cjs",
     "qa:ui-playback": "node scripts/ui-playback-regression.cjs",
     "check:arch": "node scripts/check-arch.mjs"
@@ -46,6 +50,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^43.3.0",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.21.5",
     "playwright-core": "^1.65.1",
     "pngjs": "^7.0.0",

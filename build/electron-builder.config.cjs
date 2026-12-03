@@ -1,0 +1,75 @@
+/**
+ * electron-builder 配置（天琴 / Lyrae）。由 scripts/package-app.mjs 调用，工作目录是暂存目录。
+ *
+ * 用 .cjs 而不是 .yml 的原因：几个值只能在打包时才知道——electronVersion（暂存目录里没有 electron 包，
+ * 不显式给就会报 Cannot compute electron version）、输出目录（仓库外的同级目录）、以及「只在本机打 Windows」
+ * 时才传的 electronDist（写死进配置，CI 在 Mac 上打双架构时会打错架构）。这些由脚本传进来，其余全在这里。
+ *
+ * 路径都相对暂存目录（projectDir），暂存目录里的布局与仓库一致，见 package-app.mjs。
+ */
+module.exports = function createConfig({ electronVersion, electronDist, outputDir }) {
+  return {
+    appId: 'top.lyrae.app',
+    productName: 'Lyrae',
+    copyright: 'Copyright © 2026 Lyrae contributors',
+    electronVersion,
+    // 仅本机打 Windows 时由脚本传入；CI 不传，由 electron-builder 按目标架构下载对应的 Electron。
+    ...(electronDist ? { electronDist } : {}),
+    directories: { output: outputDir, buildResources: 'build' },
+    // 依赖由脚本在暂存目录里 npm ci 装好，不需要 electron-builder 再编译原生模块（我们没有原生依赖）
+    npmRebuild: false,
+    asar: true,
+    // 显式列出运行时要带的东西，别让默认规则把 src/ 排除掉（汽水签名引擎在运行时按 ../src/main/login/qishui-sign-engine 读）
+    files: [
+      'dist/**',
+      'dist-main/**',
+      'electron/**',
+      'src/main/login/qishui-sign-engine/**',
+      'build/icon.*',
+      'node_modules/**',
+      'package.json',
+    ],
+    // 日语罗马音词典：kuromoji 用 path 读 dict 目录，放在 asar 外最稳。
+    // 网易云接口库是否需要 unpack 以实测为准（它运行时 require 自己的 module/*.js，asar 支持）。
+    asarUnpack: ['node_modules/kuromoji/dict/**'],
+
+    win: {
+      target: [{ target: 'nsis', arch: ['x64'] }],
+      icon: 'build/icon.ico',
+      // 不写 publisherName：没签名，写了会让自动更新的签名校验报错
+    },
+    nsis: {
+      artifactName: 'Lyrae-Setup-${version}.${ext}',
+      oneClick: true,
+      perMachine: false, // 装进 %LOCALAPPDATA%\Programs\Lyrae
+      // 必须显式写出：设成 true 会在卸载时删掉用户的真实资料（%APPDATA%\Lyrae）
+      deleteAppDataOnUninstall: false,
+      shortcutName: '天琴',
+      uninstallDisplayName: '天琴 Lyrae',
+      createDesktopShortcut: true,
+      createStartMenuShortcut: true,
+    },
+
+    mac: {
+      target: [
+        { target: 'dmg', arch: ['arm64', 'x64'] },
+        { target: 'zip', arch: ['arm64', 'x64'] },
+      ],
+      icon: 'build/icon.icns',
+      category: 'public.app-category.music',
+      artifactName: 'Lyrae-${version}-mac-${arch}.${ext}',
+      // 不买证书，但要 ad-hoc 签名，否则 Apple 芯片上会直接打不开；不公证
+      identity: '-',
+      hardenedRuntime: false,
+      gatekeeperAssess: false,
+    },
+
+    linux: {
+      target: [{ target: 'AppImage', arch: ['x64'] }],
+      icon: 'build/icon.png',
+      category: 'AudioVideo',
+      executableName: 'lyrae',
+      artifactName: 'Lyrae-${version}-linux-${arch}.${ext}',
+    },
+  };
+};
