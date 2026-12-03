@@ -229,6 +229,27 @@ const AUTHORIZED_CODE =
   '(() => { try { const mk = window.MusicKit && window.MusicKit.getInstance(); return mk ? !!mk.isAuthorized : null; } catch (e) { return null; } })()';
 const UNAUTHORIZE_CODE =
   '(async () => { try { const mk = window.MusicKit && window.MusicKit.getInstance(); if (mk && typeof mk.unauthorize === "function") await mk.unauthorize(); } catch (e) {} return true; })()';
+// 防止内嵌官方网页注册系统媒体控制（SMTC），确保系统媒体浮窗始终只显示 Lyrae 主播放器（E1）
+const DISARM_MEDIA_SESSION_CODE = `(() => {
+  try {
+    const noop = () => {};
+    if (typeof MediaSession !== 'undefined' && MediaSession.prototype) {
+      MediaSession.prototype.setActionHandler = noop;
+      MediaSession.prototype.setPositionState = noop;
+      if ('setCameraActive' in MediaSession.prototype) MediaSession.prototype.setCameraActive = noop;
+      if ('setMicrophoneActive' in MediaSession.prototype) MediaSession.prototype.setMicrophoneActive = noop;
+    }
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
+    if (ms) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      try {
+        Object.defineProperty(ms, 'metadata', { get: () => null, set: noop, configurable: true });
+        Object.defineProperty(ms, 'playbackState', { get: () => 'none', set: noop, configurable: true });
+      } catch {}
+    }
+  } catch {}
+})()`;
 
 function buildRequestCode(path, query) {
   return `(${readInPage.toString()})(${JSON.stringify({ path, query })})`;
@@ -339,7 +360,14 @@ function createAppleMusicEngine({ WebContentsView, session, sheetHost, userAgent
     } catch {
       /* ignore */
     }
+    wc.setAudioMuted?.(true);
     wc.setUserAgent(userAgent || cleanUserAgent(wc.getUserAgent ? wc.getUserAgent() : ''));
+    const disarmMediaSession = () => {
+      if (typeof wc.executeJavaScript === 'function') {
+        void Promise.resolve(wc.executeJavaScript(DISARM_MEDIA_SESSION_CODE, false)).catch(() => {});
+      }
+    };
+    wc.on('dom-ready', disarmMediaSession);
 
     // 导航只放行 Apple 自己的域名；兼容旧签名 (event, url) 与新签名 (details)
     const guard = (event, url) => {
@@ -616,6 +644,7 @@ module.exports = {
   readInPage,
   buildRequestCode,
   buildBatchCode,
+  DISARM_MEDIA_SESSION_CODE,
   BATCH_MAX,
   BATCH_ITEM_TIMEOUT_MS,
   HOME_URL,

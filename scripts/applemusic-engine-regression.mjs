@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const engineModule = require('../electron/appleMusicEngine.cjs');
-const { createAppleMusicEngine, isAllowedNavigation, cleanUserAgent, readInPage, buildRequestCode, HOME_URL, PARTITION } = engineModule;
+const { createAppleMusicEngine, isAllowedNavigation, cleanUserAgent, readInPage, buildRequestCode, DISARM_MEDIA_SESSION_CODE, HOME_URL, PARTITION } = engineModule;
 
 const say = (s) => process.stdout.write(s + '\n');
 let passed = 0;
@@ -543,6 +543,57 @@ await test('目录搜索歌手 / 专辑与专辑曲目白名单放行，同时�
   const rDet = await engine.call({ path: '/v1/catalog/cn/albums/al1' });
   assert.equal(rDet.data[0].relationships.tracks.data[0].attributes.name, '歌1');
   assert.ok(!/SECRET|developerToken|musicUserToken/i.test(JSON.stringify([rAr, rAl, rDet])));
+});
+
+await test('E1 防重复媒体会话：Apple Music 页面静音且 navigator.mediaSession 被置为空操作', async () => {
+  let mutedArg = null;
+  const disarmed = [];
+  const { engine, state } = makeEnv();
+  // 给 FakeView 的 webContents 补上 setAudioMuted 并拦截 DISARM 脚本
+  const OrigFake = state.views;
+  assert.equal(OrigFake.length, 0);
+  await engine.call({ path: '/v1/me/storefront' });
+  const v = state.views[0];
+  assert.ok(Array.isArray(v.handlers['dom-ready']) && v.handlers['dom-ready'].length === 1);
+  const origExec = v.webContents.executeJavaScript;
+  v.webContents.executeJavaScript = async (code, ...rest) => {
+    if (code === DISARM_MEDIA_SESSION_CODE) { disarmed.push(code); return; }
+    return origExec(code, ...rest);
+  };
+  for (const fn of v.handlers['dom-ready']) fn();
+  assert.equal(disarmed.length, 1);
+
+  // 在 vm 里真实执行 DISARM_MEDIA_SESSION_CODE，验证它废掉 prototype 方法并锁住 metadata / playbackState
+  let registered = 0;
+  function FakeMediaSession() { this.metadata = { title: 'x' }; this.playbackState = 'playing'; }
+  FakeMediaSession.prototype.setActionHandler = () => { registered++; };
+  FakeMediaSession.prototype.setPositionState = () => { registered++; };
+  const nav = { mediaSession: new FakeMediaSession() };
+  vm.runInNewContext(DISARM_MEDIA_SESSION_CODE, { MediaSession: FakeMediaSession, navigator: nav });
+  nav.mediaSession.setActionHandler('play', () => {});
+  nav.mediaSession.setPositionState({ duration: 10 });
+  nav.mediaSession.metadata = { title: 'Apple' };
+  nav.mediaSession.playbackState = 'playing';
+  assert.equal(registered, 0);
+  assert.equal(nav.mediaSession.metadata, null);
+  assert.equal(nav.mediaSession.playbackState, 'none');
+
+  // 若视图支持 setAudioMuted，建视图时立即静音
+  class MutedView extends state.views[0].constructor {
+    constructor(o) {
+      super(o);
+      this.webContents.setAudioMuted = (b) => { mutedArg = b; };
+    }
+  }
+  const e2 = createAppleMusicEngine({
+    WebContentsView: MutedView,
+    session: { fromPartition: () => ({ clearStorageData: async () => {} }) },
+    sheetHost: { open: () => ({ closed: Promise.resolve('done'), close() {} }) },
+    userAgent: CLEAN_UA,
+    timing: TIMING,
+  });
+  await e2.call({ path: '/v1/me/storefront' });
+  assert.equal(mutedArg, true);
 });
 
 say(`Apple Music 页面引擎回归 ${passed}/${passed}`);

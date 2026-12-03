@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -9,6 +9,7 @@ const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
 const { resolveUserDataDir, testUserDataDirOf } = require('./userDataLocation.cjs');
 const { createUpdater } = require('./updater.cjs');
 const { createFileLogger, mirrorConsole } = require('./logger.cjs');
+const { createThumbar } = require('./thumbar.cjs');
 const {
   isAllowedExternalUrl,
   describeUrl,
@@ -17,6 +18,13 @@ const {
   classifyShortcut,
   createCrashGuard,
 } = require('./securityPolicy.cjs');
+
+// 应用身份（E2，仅 Windows）：必须与 electron-builder 的 appId（build/electron-builder.config.cjs）一致，
+// 安装包建的开始菜单快捷方式带的就是这个 ID，通知、系统媒体浮窗、任务栏分组显示的才是 Lyrae 和我们的图标。
+// 开发版也设同一个：开发版没有快捷方式，系统媒体浮窗里应用名会直接显示这个 ID，任务栏仍按窗口图标分组；
+// 开发版和安装版同时开着时任务栏会并成一组，不影响功能。
+const APP_USER_MODEL_ID = 'top.lyrae.app';
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
 // 用户数据目录固定为 <appData>/Lyrae，首次启动从旧的 music-nebula 搬过来（见 userDataLocation.cjs）。
 // 已经有人显式指定过数据目录时尊重它，不搬也不改：命令行 --user-data-dir（资料副本测试），
@@ -136,6 +144,8 @@ const UA =
 const DEV_URL = resolveDevUrl(process.env, app.isPackaged);
 /** 主窗口引用（供子窗口回传背景设置）。 */
 let mainWindow = null;
+/** 任务栏缩略图按钮（Windows；app ready 后创建，见 thumbar.cjs）。 */
+let thumbar = null;
 // 又启动了一次天琴：把已有窗口恢复并拉到前面（第二个进程已在上面自己退出）
 app.on('second-instance', () => {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
@@ -534,6 +544,20 @@ function createWindow() {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
+  // 任务栏缩略图按钮：窗口第一次画出来、每次重新显示、页面重载后都要再设一次（窗口没显示时系统会拒绝）
+  // Windows 刚显示窗口时 Explorer 可能还没建好任务栏按钮，首次返回 false 时在 600ms / 1800ms 后补试一次
+  const applyThumbar = () => {
+    if (thumbar?.apply() === false) {
+      for (const delay of [600, 1800]) {
+        setTimeout(() => {
+          if (!win.isDestroyed() && win.isVisible() && thumbar?.lastResult?.() !== true) thumbar.apply();
+        }, delay).unref?.();
+      }
+    }
+  };
+  win.once('ready-to-show', applyThumbar);
+  win.on('show', applyThumbar);
+  win.webContents.on('did-finish-load', applyThumbar);
 
   if (DEV_URL) {
     win.loadURL(DEV_URL);
@@ -1004,6 +1028,18 @@ app.whenReady().then(async () => {
     return false;
   });
   setupRequestInterception();
+  // 任务栏缩略图按钮：播放状态由渲染层的系统媒体会话模块报来（nebula:playback-state），点按钮时把命令发回去
+  thumbar = createThumbar({
+    nativeImage,
+    iconDir: path.join(__dirname, '..', 'build', 'thumbar'),
+    getWindow: () => mainWindow,
+    send: (command) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:media-command', command);
+    },
+  });
+  ipcMain.on('nebula:playback-state', (event, state) => {
+    if (fromMainWindow(event)) thumbar.update(state);
+  });
   createWindow();
   updater.start(); // 开发版为 disabled，什么都不做
 

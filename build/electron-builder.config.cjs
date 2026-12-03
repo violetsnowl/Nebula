@@ -26,6 +26,7 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
       'electron/**',
       'src/main/login/qishui-sign-engine/**',
       'build/icon.*',
+      'build/thumbar/*.png', // 任务栏缩略图按钮的图标（electron/thumbar.cjs 运行时读）
       'node_modules/**',
       'package.json',
     ],

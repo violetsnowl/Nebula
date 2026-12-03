@@ -349,6 +349,9 @@ export interface DesktopApi {
   qishuiCarLogout?: () => IpcResult<boolean>;
   openLocalDirectory: () => IpcResult<{ tracks: DesktopTrack[]; canceled?: boolean }>;
   openExternal: (url: string) => IpcResult<boolean>;
+  /** 播放状态报给主进程（任务栏缩略图按钮用，由 lib/audio/mediaSession 调用）；缩略图按钮的命令从 onMediaCommand 回来。 */
+  reportPlayback?: (state: { hasSong: boolean; playing: boolean }) => void;
+  onMediaCommand?: (cb: (command: 'play' | 'pause' | 'toggle' | 'prev' | 'next') => void) => () => void;
   /** 应用真实版本号（主进程 app.getVersion()，与自动更新认的是同一个来源）。 */
   appVersion?: () => Promise<string>;
   /** 应用内更新：取当前状态 / 订阅状态变化（返回退订函数）/ 立即检查（返回检查结束时的状态）/ 现在重启（装好新版）/ Mac 去下载。 */

@@ -63,6 +63,13 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
   appVersion: () => ipcRenderer.invoke('nebula:app-version'),
+  // 播放状态报给主进程（任务栏缩略图按钮用）、主进程转来的缩略图按钮命令（prev / toggle / next），由 lib/audio/mediaSession.ts 调用
+  reportPlayback: (state) => ipcRenderer.send('nebula:playback-state', { hasSong: state?.hasSong === true, playing: state?.playing === true }),
+  onMediaCommand: (callback) => {
+    const listener = (_event, command) => callback(command);
+    ipcRenderer.on('nebula:media-command', listener);
+    return () => ipcRenderer.removeListener('nebula:media-command', listener);
+  },
   updateState: () => ipcRenderer.invoke('nebula:update:state'),
   onUpdateState: (callback) => {
     const listener = (_event, state) => callback(state);

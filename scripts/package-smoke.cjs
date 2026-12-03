@@ -80,10 +80,28 @@ const getJson = (url) =>
       res.on('end', () => { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } });
     }).on('error', reject);
   });
-/** 像用户点 × 一样关主窗口（给主进程发 WM_CLOSE），不是强杀。 */
+/** 查找进程真正的 Chrome_WidgetWin_1 主窗口句柄（避开 UAC_InputIndicatorOverlayWnd 等系统附着窗）。 */
+const findMainHwnd = (pid) => {
+  try {
+    const script = [
+      `Add-Type -Namespace W -Name F -MemberDefinition 'public delegate bool EP(System.IntPtr h, System.IntPtr l); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool EnumWindows(EP p, System.IntPtr l); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);'`,
+      `$script:found = [IntPtr]::Zero`,
+      `$cb = [W.F+EP]{ param($h,$l); [uint32]$p=0; [W.F]::GetWindowThreadProcessId($h,[ref]$p)|Out-Null; if($p -eq ${pid} -and [W.F]::IsWindowVisible($h)){ $s=New-Object System.Text.StringBuilder 64; [W.F]::GetClassName($h,$s,64)|Out-Null; if($s.ToString() -eq 'Chrome_WidgetWin_1'){ $script:found=$h; return $false } }; return $true }`,
+      `[W.F]::EnumWindows($cb,[IntPtr]::Zero)|Out-Null`,
+      `if($script:found -eq [IntPtr]::Zero){ $script:found=(Get-Process -Id ${pid}).MainWindowHandle }`,
+      `[int64]$script:found`,
+    ].join('; ');
+    return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', timeout: 15000 }).trim();
+  } catch {
+    return '0';
+  }
+};
+/** 像用户点 × 一样关主窗口（给主窗口发 WM_CLOSE），不是强杀。 */
 const closeMainWindow = (pid) => {
   try {
-    execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).CloseMainWindow() | Out-Null`], { stdio: 'ignore', timeout: 15000 });
+    const hwnd = findMainHwnd(pid);
+    if (!hwnd || hwnd === '0') return;
+    execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Namespace W -Name C -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);'; [W.C]::PostMessage([IntPtr]${hwnd}, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null`], { stdio: 'ignore', timeout: 15000 });
   } catch {
     /* 进程已经没了 */
   }
@@ -239,13 +257,16 @@ const nativeFiles = (dir) => {
     const marker = await page.evaluate(() => { window.__smokeMarker = 'alive'; return window.__smokeMarker; });
     let focused = false;
     try {
-      execFileSync('powershell.exe', ['-NoProfile', '-Command', `$p=Get-Process -Id ${child.pid}; Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);'; [W.U]::SetForegroundWindow($p.MainWindowHandle) | Out-Null`], { stdio: 'ignore', timeout: 15000 });
-      await sleep(800);
-      for (const keys of ['{F5}', '^r', '^+r', '{F12}', '^+i']) {
-        execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keys}')`], { stdio: 'ignore', timeout: 15000 });
-        await sleep(700);
+      const hwnd = findMainHwnd(child.pid);
+      if (hwnd && hwnd !== '0') {
+        execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);'; [W.U]::SetForegroundWindow([IntPtr]${hwnd}) | Out-Null`], { stdio: 'ignore', timeout: 15000 });
+        await sleep(800);
+        for (const keys of ['{F5}', '^r', '^+r', '{F12}', '^+i']) {
+          execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keys}')`], { stdio: 'ignore', timeout: 15000 });
+          await sleep(700);
+        }
+        focused = true;
       }
-      focused = true;
     } catch { /* 抢不到前台：下面标记跳过 */ }
     await sleep(1500);
     const markerAfter = await page.evaluate(() => window.__smokeMarker).catch(() => 'gone');

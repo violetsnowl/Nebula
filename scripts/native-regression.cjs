@@ -122,6 +122,69 @@ test('崩溃：clean-exit 忽略；第一次重载，60 秒内第二次放弃；
   assert.equal(g.decide('crashed'), 'give-up');
 });
 
+// ---------- E2 应用身份 ----------
+test('应用身份：主进程设的 AppUserModelId 和 electron-builder 的 appId 一致', () => {
+  const cfg = require('../build/electron-builder.config.cjs')({ electronVersion: '0.0.0', outputDir: 'x' });
+  const main = fs.readFileSync(path.join(__dirname, '../electron/main.cjs'), 'utf8');
+  const id = (main.match(/const APP_USER_MODEL_ID = '([^']+)'/) || [])[1];
+  assert.equal(id, cfg.appId);
+  assert.ok(main.includes("process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID)"));
+});
+
+// ---------- U4 任务栏缩略图按钮 ----------
+const { createThumbar } = require('../electron/thumbar.cjs');
+const fakeWin = (ok = true) => ({ calls: [], destroyed: false, isDestroyed() { return this.destroyed; }, setThumbarButtons(b) { this.calls.push(b); return ok; } });
+const thumbarWith = (win, extra = {}) => {
+  const sent = [];
+  const t = createThumbar({ nativeImage: { createFromPath: (p) => ({ path: path.basename(p) }) }, iconDir: 'icons', getWindow: () => win, send: (c) => sent.push(c), platform: 'win32', ...extra });
+  return { t, sent };
+};
+test('缩略图按钮：没有歌曲时三个按钮置灰；有歌时图标和提示随播放状态换', () => {
+  const win = fakeWin();
+  const { t, sent } = thumbarWith(win);
+  assert.equal(t.apply(), true);
+  let b = win.calls.at(-1);
+  assert.deepEqual(b.map((x) => x.tooltip), ['上一首', '播放', '下一首']);
+  assert.ok(b.every((x) => x.flags.includes('disabled')));
+  t.update({ hasSong: true, playing: false });
+  b = win.calls.at(-1);
+  assert.ok(b.every((x) => x.flags.length === 0));
+  assert.equal(b[1].tooltip, '播放');
+  assert.equal(b[1].icon.path, 'play.png');
+  t.update({ hasSong: true, playing: true });
+  b = win.calls.at(-1);
+  assert.equal(b[1].tooltip, '暂停');
+  assert.equal(b[1].icon.path, 'pause.png');
+  assert.deepEqual([b[0].icon.path, b[2].icon.path], ['prev.png', 'next.png']);
+  // 点按钮：发命令回渲染层
+  b.forEach((x) => x.click());
+  assert.deepEqual(sent, ['prev', 'toggle', 'next']);
+  // 状态没变不重复设置
+  const n = win.calls.length;
+  t.update({ hasSong: true, playing: true });
+  assert.equal(win.calls.length, n);
+  // 脏数据按「没有歌 / 没在播」处理
+  t.update({ hasSong: 'yes', playing: 1 });
+  assert.ok(win.calls.at(-1).every((x) => x.flags.includes('disabled')));
+});
+test('缩略图按钮：窗口没显示（系统拒绝）后下次还会重设；非 Windows、窗口没了不动', () => {
+  const win = fakeWin(false);
+  const { t } = thumbarWith(win);
+  assert.equal(t.update({ hasSong: true, playing: false }), false);
+  const n = win.calls.length;
+  t.update({ hasSong: true, playing: false });
+  assert.equal(win.calls.length, n + 1, '上次失败，同样的状态也要再试');
+  assert.equal(thumbarWith(win, { platform: 'darwin' }).t.apply(), null);
+  win.destroyed = true;
+  assert.equal(t.apply(), null);
+  assert.equal(thumbarWith(null).t.apply(), null);
+});
+test('缩略图图标文件都在：prev / play / pause / next，各有 16 和 @2x 两档', () => {
+  for (const n of ['prev', 'play', 'pause', 'next']) {
+    for (const suffix of ['', '@2x']) assert.ok(fs.existsSync(path.join(__dirname, '../build/thumbar', n + suffix + '.png')), n + suffix);
+  }
+});
+
 // ---------- E10 日志 ----------
 const { redact, createFileLogger, formatArgs } = require('../electron/logger.cjs');
 test('日志脱敏：Cookie、令牌、密码、授权头、地址里的令牌都不落盘', () => {

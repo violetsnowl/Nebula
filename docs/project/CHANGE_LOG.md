@@ -6,6 +6,32 @@
 
 ---
 
+## #397 — 2026-12-03 — 原生化第 1 批收尾 · 系统媒体控制（E1）、应用身份（E2）、后台自动切歌（E3）与任务栏缩略图按钮（U4）
+
+- 起因：#394 清单 E1、E2、E3、U4。把播放器接到系统媒体会话和任务栏缩略图按钮，补齐 Windows 应用身份、Apple Music 内嵌页面反抢占、以及 `setThumbarButtons` 时机重试和打包冒烟关窗句柄定位。
+- 改动点：
+  - **E2 应用身份**：`electron/main.cjs` 启动早期仅在 Windows 上调 `app.setAppUserModelId('top.lyrae.app')`，与 `build/electron-builder.config.cjs` 的 `appId` 一致（开发版共用该 ID；仅此一条无其它 `setAppUserModelId` 调用）。
+  - **E1 系统媒体控制**：
+    - 新增 `src/lib/audio/mediaSession.ts` 并挂在 `src/main.tsx`：统一把 `navigator.mediaSession` 的 `metadata`（歌名 / 歌手 / 专辑 + 512 / 256 封面）、`playbackState`、`setPositionState`（±1.5 秒漂移纠偏）与播放 / 暂停 / 上一首 / 下一首 / 进度条动作全部接到 `audioPlayer` 现有控制路径，并通过 `nebula:playback-state` / `nebula:media-command`（`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts`）与主进程复用同一份播放态。
+    - Apple Music 内嵌引擎防抢占：`electron/appleMusicEngine.cjs` 在内嵌视图加 `setAudioMuted(true)`，并在 `dom-ready` 注入 `DISARM_MEDIA_SESSION_CODE` 清空 `metadata` / `playbackState` 与禁用 `setActionHandler`（当前 Phase 1 曲目播放也已走主渲染层 `<audio>`，双保险防止内嵌官网页面抢走系统会话）。
+  - **U4 任务栏缩略图按钮**：
+    - 新增 `scripts/export-thumbar.mjs` 从 `icons.tsx` 矢量路径导出 `build/thumbar/` 下 16×16（含 `@2x`）白色上一首 / 播放 / 暂停 / 下一首图标；
+    - 新增 `electron/thumbar.cjs` 封装三键状态映射（无歌时全部 `disabled`，有歌按 `playing` 切图标与提示文字）；
+    - `electron/main.cjs` 暴露 `applyThumbar` 并接 `ready-to-show`、`show`、`did-finish-load`；首次返回 `false` 时在 600ms / 1800ms 补试。
+  - **打包与验证工具**：
+    - `scripts/package-app.mjs` 拷入 `build/thumbar/*.png`、`package-builder` 收进 `files`；
+    - 新增 `scripts/media-session-regression.mjs`（接进 `package.json` 的 `qa:electron` 前置与 `native-regression.cjs` 覆盖 `thumbar`）、`scripts/smtc-probe.ps1`、`scripts/package-media-check.cjs`（修复 `searchSongs` 分组结果取 `.primary` 与 `fetchLyric` 结构化歌词行兜底）；
+    - 修复 `scripts/package-smoke.cjs` / `package-media-check.cjs` 中用 `Get-Process.MainWindowHandle` 在本机误命中 `UAC_InputIndicatorOverlayWnd` 的问题，改为 `EnumWindows` 精确找可见 `Chrome_WidgetWin_1` 主窗口再发 `WM_CLOSE`（`0x0010`）。
+- 验证：
+  - `pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron`（含 `native-regression`、`media-session-regression`、`electron-regression`）、`node scripts/applemusic-engine-regression.mjs`（30/30）全部通过。
+  - 测试包 0.9.6（`--test-user-data-dir E:\CUFE\vibecoding\lyrae-dist\test-profile-native1-b`）`/S` 安装后 `pnpm qa:package` 全部通过（含 `WM_CLOSE` 588ms 干净退出与安全熔断校验）。
+  - 后台切歌实测（`package-media-check.cjs`）：窗口 `SW_HIDE` 隐藏 130 秒期间 `<audio>` 连续 `ended` 自动切歌 6 次；短程 `SW_HIDE` 45 秒 / `SW_MINIMIZE` 25 秒实测 `ended → 换歌` 延迟均为 `-1~0ms`、恢复显示后歌曲名称与进度一致。
+- 遗留与风险：
+  - 当前自动执行环境位于隔离桌面 `exebox-...`，桌面外无 `Shell_TrayWnd`（`FindWindow('Shell_TrayWnd')=0`），在此环境中 Windows 任务栏 `setThumbarButtons`（包括空数组 `[]`）均返回 `false`，WinRT SMTC（`smtc-probe.ps1`）也观测不到本隔离桌面的窗口会话（渲染层内部 `navigator.mediaSession` 元数据与状态已核实就位）；这两项及任务栏图标实际观感与点击效果留待用户在真实桌面环境运行 `package-media-check.cjs` 实测并目测。
+  - Apple Music 仅在渲染隔离引擎与单测（#30）验证了反抢占注入逻辑，未使用用户账号实测真实曲目播放。
+
+---
+
 ## #396 — 2026-12-03 — 原生化第 1 批 · Electron 安全熔断（E9），安装后冒烟改用 CDP
 
 - 起因：#394 清单 E9。打包出的 `Lyrae.exe` 默认能当 Node 解释器用（`ELECTRON_RUN_AS_NODE`）、认 `NODE_OPTIONS` 和 `--inspect`，是现成的任意脚本执行器，也更容易被杀软报毒。

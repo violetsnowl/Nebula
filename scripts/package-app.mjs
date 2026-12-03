@@ -214,6 +214,9 @@ copyInto('src/main/login/qishui-sign-engine'); // 汽水登录运行时按 ../sr
 copyInto('build', (src) => {
   // 只要图标：主进程 path.join(__dirname,'..','build', icon.*) 给窗口设图标，electron-builder 也从这里取
   if (src === path.join(root, 'build')) return true;
+  // 任务栏缩略图按钮的图标 build/thumbar/*.png（electron/thumbar.cjs 运行时读）
+  if (src === path.join(root, 'build', 'thumbar')) return true;
+  if (path.dirname(src) === path.join(root, 'build', 'thumbar')) return /\.png$/.test(src);
   return path.basename(path.dirname(src)) === 'build' && /^icon\.[^.]+$/.test(path.basename(src));
 });
 
