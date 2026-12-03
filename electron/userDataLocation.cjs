@@ -79,4 +79,8 @@ function testUserDataDirOf(pkg) {
   return typeof v === 'string' && v && path.isAbsolute(v) ? v : null;
 }
 
-module.exports = { resolveUserDataDir, testUserDataDirOf, LEGACY_DIR, CURRENT_DIR, MARKER };
+function testNativeShellOf(pkg) {
+  return !!(pkg && typeof pkg === 'object' && pkg.lyraeTestNativeShell === true);
+}
+
+module.exports = { resolveUserDataDir, testUserDataDirOf, testNativeShellOf, LEGACY_DIR, CURRENT_DIR, MARKER };

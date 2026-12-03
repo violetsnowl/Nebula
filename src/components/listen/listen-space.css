@@ -90,6 +90,10 @@
     opacity 0.3s var(--ease-std),
     color 0.18s var(--ease-std);
 }
+
+html[data-native-shell] .ls-exit {
+  top: 48px;
+}
 .ls-exit svg {
   transition: transform 0.18s var(--ease-std);
 }

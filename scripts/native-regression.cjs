@@ -13,6 +13,12 @@ const {
   shouldBlockShortcut,
   createCrashGuard,
 } = require('../electron/securityPolicy.cjs');
+const {
+  trayTooltipOf,
+  computeTrayMenuBounds,
+  loadShellSettings,
+  saveShellSettings,
+} = require('../electron/tray.cjs');
 
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
@@ -243,6 +249,91 @@ test('日志文件：写不进去（目录被占用）不抛错', () => {
     const logger = createFileLogger({ dir: path.join(dir, 'blocker', 'sub'), name: 'main.log' });
     assert.doesNotThrow(() => logger.write('ERROR', 'x'));
     logger.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- 第 2 批：托盘菜单定位、提示文字、外壳设置 ----------
+test('托盘提示文字：无歌为 Lyrae，有歌为 歌名 — 歌手', () => {
+  assert.equal(trayTooltipOf(null), 'Lyrae');
+  assert.equal(trayTooltipOf({ hasSong: false, title: '晴天', artist: '周杰伦' }), 'Lyrae');
+  assert.equal(trayTooltipOf({ hasSong: true, title: '晴天', artist: '周杰伦' }), '晴天 — 周杰伦');
+  assert.equal(trayTooltipOf({ hasSong: true, title: '纯音乐', artist: '' }), '纯音乐');
+});
+
+test('托盘菜单定位：下 / 上 / 左 / 右任务栏、自动隐藏与全 0 trayBounds 退回光标、越界夹紧', () => {
+  const bounds = { x: 0, y: 0, width: 1920, height: 1080 };
+  const cardHeight = 200;
+  // 1) 底部任务栏
+  const btm = computeTrayMenuBounds({
+    bounds,
+    workArea: { x: 0, y: 0, width: 1920, height: 1032 },
+    trayBounds: { x: 1700, y: 1040, width: 32, height: 40 },
+    cursor: { x: 0, y: 0 },
+    cardHeight,
+  });
+  assert.equal(btm.edge, 'bottom');
+  assert.equal(btm.cardY, 1032 - 8 - cardHeight);
+  assert.equal(btm.x, btm.cardX - 16);
+  assert.equal(btm.width, 256 + 32);
+
+  // 2) 顶部任务栏 + 右边缘夹紧（锚点非常靠右）
+  const top = computeTrayMenuBounds({
+    bounds,
+    workArea: { x: 0, y: 48, width: 1920, height: 1032 },
+    trayBounds: { x: 1900, y: 8, width: 20, height: 32 },
+    cursor: { x: 0, y: 0 },
+    cardHeight,
+  });
+  assert.equal(top.edge, 'top');
+  assert.equal(top.cardY, 48 + 8);
+  assert.equal(top.cardX, 1920 - 8 - 256);
+
+  // 3) 左侧任务栏
+  const left = computeTrayMenuBounds({
+    bounds,
+    workArea: { x: 64, y: 0, width: 1856, height: 1080 },
+    trayBounds: { x: 12, y: 900, width: 40, height: 32 },
+    cursor: { x: 0, y: 0 },
+    cardHeight,
+  });
+  assert.equal(left.edge, 'left');
+  assert.equal(left.cardX, 64 + 8);
+  assert.equal(left.cardY, 916 - 100);
+
+  // 4) 右侧任务栏
+  const right = computeTrayMenuBounds({
+    bounds,
+    workArea: { x: 0, y: 0, width: 1856, height: 1080 },
+    trayBounds: { x: 1868, y: 900, width: 40, height: 32 },
+    cursor: { x: 0, y: 0 },
+    cardHeight,
+  });
+  assert.equal(right.edge, 'right');
+  assert.equal(right.cardX, 1856 - 8 - 256);
+
+  // 5) 自动隐藏任务栏（workArea === bounds）+ trayBounds 全 0（Win11 折叠区）→ 退回光标并就近靠边
+  const autoRight = computeTrayMenuBounds({
+    bounds,
+    workArea: bounds,
+    trayBounds: { x: 0, y: 0, width: 0, height: 0 },
+    cursor: { x: 1910, y: 500 },
+    cardHeight,
+  });
+  assert.equal(autoRight.edge, 'right');
+  assert.equal(autoRight.cardX, 1920 - 8 - 256);
+});
+
+test('外壳设置读写：默认值与增量落盘', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyrae-shell-'));
+  try {
+    const file = path.join(dir, 'shell-settings.json');
+    assert.deepEqual(loadShellSettings(file), { closeToTray: true, openAtLogin: false, closeNotified: false });
+    const s1 = saveShellSettings(file, { closeToTray: false });
+    assert.deepEqual(s1, { closeToTray: false, openAtLogin: false, closeNotified: false });
+    const s2 = saveShellSettings(file, { closeNotified: true }, s1);
+    assert.deepEqual(loadShellSettings(file), { closeToTray: false, openAtLogin: false, closeNotified: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

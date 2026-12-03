@@ -15,9 +15,9 @@ type Player = Pick<typeof audioPlayer, 'subscribe' | 'getState' | 'toggle' | 'pr
 export type MediaCommand = 'play' | 'pause' | 'toggle' | 'prev' | 'next';
 
 export interface MediaSessionBridge {
-  /** 把播放状态报给主进程（任务栏缩略图按钮用）。 */
-  report?: (state: { hasSong: boolean; playing: boolean }) => void;
-  /** 主进程转来的控制命令（任务栏缩略图按钮）；返回取消订阅。 */
+  /** 把播放状态与当前歌曲信息报给主进程（任务栏缩略图按钮与托盘菜单共用）。 */
+  report?: (state: { hasSong: boolean; playing: boolean; title?: string; artist?: string; cover?: string }) => void;
+  /** 主进程转来的控制命令（任务栏缩略图按钮 / 托盘菜单）；返回取消订阅。 */
   onCommand?: (callback: (command: MediaCommand) => void) => () => void;
 }
 
@@ -126,11 +126,17 @@ export function installMediaSession(
       }
     }
 
-    // 4) 报给主进程（任务栏缩略图按钮）：有没有歌、是否在播
-    const report = `${!!song}:${playing}`;
+    // 4) 报给主进程（任务栏缩略图按钮与托盘菜单共用）：有没有歌、是否在播、歌名 / 歌手 / 封面
+    const report = `${!!song}:${playing}:${key}`;
     if (report !== lastReport) {
       lastReport = report;
-      bridge?.report?.({ hasSong: !!song, playing });
+      bridge?.report?.({
+        hasSong: !!song,
+        playing,
+        title: song?.title ?? '',
+        artist: song?.artist ?? '',
+        cover,
+      });
     }
   };
 

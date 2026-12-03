@@ -73,6 +73,7 @@ function ContextMenu({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const topMargin = document.documentElement.hasAttribute('data-native-shell') ? 44 : CTX_MARGIN;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     let left = menu.x;
@@ -81,7 +82,7 @@ function ContextMenu({
     if (top + h > window.innerHeight - CTX_MARGIN) top = menu.y - h;
     setPos({
       left: Math.max(CTX_MARGIN, left),
-      top: Math.max(CTX_MARGIN, top),
+      top: Math.max(topMargin, top),
     });
   }, [menu.x, menu.y]);
 

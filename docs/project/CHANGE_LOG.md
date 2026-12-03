@@ -6,6 +6,33 @@
 
 ---
 
+## #398 — 2026-12-03 — 原生化第 2 批 · 自绘窗口栏（U1）、托盘与菜单（U3）、关窗缩托盘（U2）、开机自启（U5）与更新文案（E12）
+
+- 起因：#394 清单 U1、U2、U3、U5、E12 与自绘窗口栏 / 托盘设计规格；整批先挂在开关 `LYRAE_NATIVE_SHELL=1`（或测试包 `--test-native-shell`）之后，默认关闭，待指挥看图及用户桌面验收后再打开。
+- 改动点：
+  - **开关与测试包参数**：
+    - `electron/main.cjs` 新增 `NATIVE_SHELL`（非打包时读 `LYRAE_NATIVE_SHELL=1`，打包时读 `package.json` 的 `lyraeTestNativeShell` 测试字段）与 `--hidden` 静默启动；同步 IPC `nebula:shell-config` 暴露给渲染层 `window.nebulaAPI.nativeShell` / `platform`。
+    - `electron/userDataLocation.cjs`、`scripts/package-args.mjs`、`scripts/package-app.mjs`、`scripts/updater-regression.cjs` 增加 `--test-native-shell`（需配合 `--version`，避免正式包误带测试字段）。
+  - **U1 自绘窗口栏与顶栏搜索触发**：
+    - `electron/main.cjs`：`NATIVE_SHELL` 下在 Windows / Linux 使用 `frame: false`（实测与 `titleBarStyle: 'hidden'` 的 Win11 DWM 圆角与 7px 阴影属性一致），Mac 使用 `titleBarStyle: 'hiddenInset'` 与 `setWindowButtonVisibility`。
+    - 新增 `src/components/WindowControls.tsx` 与 `src/components/window-controls.css` 并接入 `src/App.tsx`：顶部 `36px` 拖动区（未最大化时顶部留 `4px` 触发区），中央 `140×20` 感应条配 `64×2` 细线（悬停 80ms 拉出 `.edge-top`、键盘 `Ctrl+K` / `Ctrl+F` / 非输入框 `/` 唤醒、`Esc` 收回，听歌模式淡隐）；右上角 `46×36` 三键与 `10px / 1.25px` 矢量图标，最小化/最大化仅图标微放大、关闭键破例用 `--danger-fill` 红色填充（浅色自适应时切换 `--danger-fill: #c83244`）。
+    - 交互与顶栏避让：`src/hooks/edgePanels/useEdgePanels.ts` 关闭顶边栏自动划入，左右边缘触发顶部避让 `48px / 36px`；`src/components/dock/SideDock.tsx` 放行 `.wb-btns / .wb-sensor` 避免侧栏吃掉首击；`src/styles.css`、`src/components/listen/listen-space.css`、`src/components/OverlayStack.tsx`、`src/components/TooltipLayer.tsx` 将 `.edge-top`、`.sd-panel`、`.lyric-probe`、`.listen-exit`、`.ls-exit`、右键菜单与提示气泡避开顶部 `44–48px` 控制区。
+  - **U2 / U3 / U5 托盘、玻璃托盘菜单、关窗与开机自启**：
+    - 新增 `electron/tray.cjs` 与渲染层 `?tray=1` 入口（`src/main.tsx`、`src/components/TrayMenuApp.tsx`、`src/components/tray-menu.css`）：托盘提示随播放态切换 `Lyrae` / `歌名 — 歌手`；启动 10 秒后空闲预建 `256px` 卡片（`288px` 含 `16px` 透明阴影边距）自绘玻璃菜单并随封面 `extractEnvironment` 主色作柔光底色；`computeTrayMenuBounds` 适配下/上/左/右任务栏及多屏工作区，`lastBlurHideAt < 250ms` 防右键失焦瞬间重开，切歌动作保持菜单不关、`显示 Lyrae` / `退出` 执行对应动作与 `160ms / 100ms` 动效。
+    - `src/lib/audio/mediaSession.ts`、`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts` 扩展 `nebula:playback-state` 同步 `{ hasSong, playing, title, artist, cover }`。
+    - `electron/main.cjs` 实现关窗缩到托盘与首次系统通知（`Lyrae 还在后台播放，可以从托盘图标退出`）、无托盘回退、单实例 `second-instance` 拉起、`--hidden` 下延迟最大化、托盘「退出」彻底退出与 `setLoginItemSettings({ openAtLogin, args: ['--hidden'] })`。
+    - `src/components/AccountDock.tsx` 在「设置 › 外观」增加「窗口」分组（`关闭窗口时缩到托盘`、`开机时启动`）。
+  - **E12 更新文案配合关窗**：
+    - `src/lib/updater.ts`：`nativeShell` 开启时下载就绪提示改为「退出 Lyrae 后自动换上」，`scripts/package-smoke.cjs` 覆盖 `nativeShell` 测试包的开关 UI、关窗缩托盘与托盘页隔离单实例检查。
+- 验证方式：
+  - 默认开关关闭下运行 `pnpm build && pnpm qa && pnpm qa:backend && pnpm qa:electron`。
+  - 开启 `LYRAE_NATIVE_SHELL=1` 跑通交互验证（关窗缩托盘、二次拉起、托盘上一首/播放/下一首不关菜单、无歌紧凑态、`显示 Lyrae`、开机自启与关窗退出切换）并生成 28 张截帧到 `lyrae-dist/review/`。
+  - 打 `--test-native-shell` 测试包 `0.9.7` 与 `0.9.8`：静默安装 `0.9.7` 跑通 `pnpm qa:package`；模拟更新验证 `--hidden` 启动、10 秒空闲预建 `?tray=1`、文案切换为「退出 Lyrae 后自动换上」、点托盘「退出」彻底退出并自动完成 `0.9.8` 安装；验收完已卸载并清理全部测试产物。
+- 遗留与风险：
+  - 默认仍关闭 `LYRAE_NATIVE_SHELL`，待指挥审看 `lyrae-dist/review/` 截帧与用户桌面实测（真托盘右键弹出位置、透明动画、热键/Mac 红黄绿圆点）拍板后再默认开启并决定 `NEBULA_UI_SYSTEM.md` 破例项记法。
+
+---
+
 ## #397 — 2026-12-03 — 原生化第 1 批收尾 · 系统媒体控制（E1）、应用身份（E2）、后台自动切歌（E3）与任务栏缩略图按钮（U4）
 
 - 起因：#394 清单 E1、E2、E3、U4。把播放器接到系统媒体会话和任务栏缩略图按钮，补齐 Windows 应用身份、Apple Music 内嵌页面反抢占、以及 `setThumbarButtons` 时机重试和打包冒烟关窗句柄定位。

@@ -1,7 +1,37 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const shellConfig = (() => {
+  try {
+    return ipcRenderer.sendSync('nebula:shell-config') || { nativeShell: false, platform: process.platform };
+  } catch {
+    return { nativeShell: false, platform: process.platform };
+  }
+})();
+
+const sub = (channel, callback) => {
+  const listener = (_event, data) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
 /** 渲染进程唯一入口：所有能力经 IPC 走主进程，Node 能力不暴露给页面。 */
 contextBridge.exposeInMainWorld('nebulaAPI', {
+  nativeShell: shellConfig.nativeShell === true,
+  platform: typeof shellConfig.platform === 'string' ? shellConfig.platform : process.platform,
+  windowState: () => ipcRenderer.invoke('nebula:window:state'),
+  onWindowState: (cb) => sub('nebula:window:state-changed', cb),
+  windowMinimize: () => ipcRenderer.send('nebula:window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.send('nebula:window:toggle-maximize'),
+  windowClose: () => ipcRenderer.send('nebula:window:close'),
+  setWindowButtonVisibility: (visible) => ipcRenderer.send('nebula:window:traffic-lights', visible === true),
+  getShellSettings: () => ipcRenderer.invoke('nebula:shell-settings:get'),
+  setShellSettings: (patch) => ipcRenderer.invoke('nebula:shell-settings:set', patch),
+  onShellSettingsChanged: (cb) => sub('nebula:shell-settings:changed', cb),
+  trayGetState: () => ipcRenderer.invoke('nebula:tray:get-state'),
+  onTrayState: (cb) => sub('nebula:tray:state', cb),
+  onTrayVisibility: (cb) => sub('nebula:tray:visibility', cb),
+  trayAction: (action) => ipcRenderer.send('nebula:tray:action', action),
+  trayResize: (height) => ipcRenderer.send('nebula:tray:resize', height),
   importPlaylist: (url) => ipcRenderer.invoke('nebula:import-playlist', { url }),
   resolveSong: (track, quality, options) => ipcRenderer.invoke('nebula:resolve-song', { track, quality, ...options }),
   songSources: (track) => ipcRenderer.invoke('nebula:song-sources', { track }),
@@ -63,8 +93,15 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
   appVersion: () => ipcRenderer.invoke('nebula:app-version'),
-  // 播放状态报给主进程（任务栏缩略图按钮用）、主进程转来的缩略图按钮命令（prev / toggle / next），由 lib/audio/mediaSession.ts 调用
-  reportPlayback: (state) => ipcRenderer.send('nebula:playback-state', { hasSong: state?.hasSong === true, playing: state?.playing === true }),
+  // 播放状态报给主进程（任务栏缩略图按钮与托盘菜单共用）、主进程转来的控制命令（prev / toggle / next），由 lib/audio/mediaSession.ts 调用
+  reportPlayback: (state) =>
+    ipcRenderer.send('nebula:playback-state', {
+      hasSong: state?.hasSong === true,
+      playing: state?.playing === true,
+      title: typeof state?.title === 'string' ? state.title : '',
+      artist: typeof state?.artist === 'string' ? state.artist : '',
+      cover: typeof state?.cover === 'string' ? state.cover : '',
+    }),
   onMediaCommand: (callback) => {
     const listener = (_event, command) => callback(command);
     ipcRenderer.on('nebula:media-command', listener);

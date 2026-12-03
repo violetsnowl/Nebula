@@ -349,9 +349,26 @@ export interface DesktopApi {
   qishuiCarLogout?: () => IpcResult<boolean>;
   openLocalDirectory: () => IpcResult<{ tracks: DesktopTrack[]; canceled?: boolean }>;
   openExternal: (url: string) => IpcResult<boolean>;
-  /** 播放状态报给主进程（任务栏缩略图按钮用，由 lib/audio/mediaSession 调用）；缩略图按钮的命令从 onMediaCommand 回来。 */
-  reportPlayback?: (state: { hasSong: boolean; playing: boolean }) => void;
+  /** 播放状态报给主进程（任务栏缩略图按钮与托盘菜单共用）；缩略图 / 托盘命令从 onMediaCommand 回来。 */
+  reportPlayback?: (state: { hasSong: boolean; playing: boolean; title?: string; artist?: string; cover?: string }) => void;
   onMediaCommand?: (cb: (command: 'play' | 'pause' | 'toggle' | 'prev' | 'next') => void) => () => void;
+  /** 第 2 批原生外壳：自绘窗口栏 + 托盘开窗 + 关窗 / 自启设置。 */
+  nativeShell?: boolean;
+  platform?: string;
+  windowState?: () => Promise<{ maximized: boolean; focused: boolean }>;
+  onWindowState?: (cb: (state: { maximized: boolean; focused: boolean }) => void) => () => void;
+  windowMinimize?: () => void;
+  windowToggleMaximize?: () => void;
+  windowClose?: () => void;
+  setWindowButtonVisibility?: (visible: boolean) => void;
+  getShellSettings?: () => Promise<{ closeToTray: boolean; openAtLogin: boolean; closeNotified: boolean }>;
+  setShellSettings?: (patch: Partial<{ closeToTray: boolean; openAtLogin: boolean }>) => Promise<{ closeToTray: boolean; openAtLogin: boolean; closeNotified: boolean }>;
+  onShellSettingsChanged?: (cb: (s: { closeToTray: boolean; openAtLogin: boolean; closeNotified: boolean }) => void) => () => void;
+  trayGetState?: () => Promise<{ hasSong: boolean; playing: boolean; title: string; artist: string; cover: string }>;
+  onTrayState?: (cb: (s: { hasSong: boolean; playing: boolean; title: string; artist: string; cover: string }) => void) => () => void;
+  onTrayVisibility?: (cb: (v: { visible: boolean; edge: 'top' | 'bottom' | 'left' | 'right' }) => void) => () => void;
+  trayAction?: (action: 'prev' | 'toggle' | 'next' | 'show-main' | 'quit' | 'close-menu') => void;
+  trayResize?: (height: number) => void;
   /** 应用真实版本号（主进程 app.getVersion()，与自动更新认的是同一个来源）。 */
   appVersion?: () => Promise<string>;
   /** 应用内更新：取当前状态 / 订阅状态变化（返回退订函数）/ 立即检查（返回检查结束时的状态）/ 现在重启（装好新版）/ Mac 去下载。 */

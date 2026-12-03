@@ -96,6 +96,9 @@ body {
   --hair: rgba(255, 255, 255, 0.08);
   /* 列表行常态文字（§6：hover 时提亮到 --fg） */
   --fg-row: rgba(236, 238, 241, 0.86);
+  /* 只给窗口关闭键用（NEBULA_UI_SYSTEM §12 禁止背景色规则的唯一例外；亮背景自适应时切为实心红） */
+  --danger-fill: rgba(200, 50, 68, 0.92);
+  --danger-fill-active: #a82436;
   /* 动效（§5.4） */
   --ease-std: cubic-bezier(0.2, 0, 0, 1);
   --ease-jelly: cubic-bezier(0.3, 1.5, 0.5, 1);
@@ -114,6 +117,18 @@ body {
   --g3-sat: 1.6;
   --g3-spec: 1;
   /* 换歌换色 1.4s、亮背景自适应加深 0.8s 都挂在用到它们的元素上（见上面的本地别名），根节点只瞬间换值 */
+}
+
+:root[data-light-adapt] {
+  --danger-fill: #c83244;
+}
+
+/* 独立透明托盘菜单窗口（?tray=1）：整窗透明给外投影留 16px 边距，不要主窗底色 */
+html[data-tray-menu],
+html[data-tray-menu] body,
+html[data-tray-menu] #root {
+  background: transparent !important;
+  overflow: hidden;
 }
 
 /* G1 主玻璃：中性压暗 + 散射 + 边缘折射（--glass-filter 由 GlassManager 写入）+ 内侧亮边。
@@ -4946,6 +4961,39 @@ body {
     height 0.32s var(--ease-std),
     visibility 0s linear 0.28s,
     --tint-l 0.8s ease;
+}
+
+/* 第 2 批原生外壳（LYRAE_NATIVE_SHELL=1）：关闭键 / 顶带搜歌胶囊 / 贴顶浮层让出 36px 顶带 + 12px 间距 */
+html[data-native-shell] .edge-top {
+  top: 8px;
+  z-index: 90;
+  transform: translate(-50%, calc(-100% - 24px));
+}
+
+html[data-native-shell] .edge-top:not(.is-open) {
+  pointer-events: none;
+}
+
+html[data-native-shell] .edge-top.is-open {
+  transform: translate(-50%, 0);
+}
+
+html[data-native-shell] .edge-top .top-bar {
+  padding: 0 12px;
+  -webkit-app-region: no-drag;
+}
+
+html[data-native-shell] .lyric-probe {
+  top: 48px;
+}
+
+html[data-native-shell] .listen-exit {
+  top: 48px;
+}
+
+html[data-native-shell] .sd-panel {
+  top: 48px;
+  height: min(var(--sd-h, 100vh), calc(100vh - 48px - 22px - 80px - 14px));
 }
 
 .sd-panel.sd-left {

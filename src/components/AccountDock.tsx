@@ -273,6 +273,65 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
 const UPDATE_TICK_HOLD = 1500;
 
 /**
+ * 设置 › 外观 › 窗口（第 2 批原生外壳打开时才显示）：关闭时缩到托盘、开机自启（默认关）。
+ */
+function WindowShellGroup() {
+  const api = typeof window !== 'undefined' ? window.nebulaAPI : undefined;
+  const isMac = api?.platform === 'darwin';
+  const isLinux = api?.platform === 'linux';
+  const [settings, setSettings] = useState<{ closeToTray: boolean; openAtLogin: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!api?.nativeShell || isMac) return;
+    let alive = true;
+    api.getShellSettings?.().then((s) => {
+      if (alive && s) setSettings(s);
+    }).catch(() => {});
+    const off = api.onShellSettingsChanged?.((s) => {
+      if (alive && s) setSettings(s);
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [api, isMac]);
+
+  if (!api?.nativeShell || isMac) return null;
+  const closeToTray = settings?.closeToTray ?? true;
+  const openAtLogin = settings?.openAtLogin ?? false;
+  const patch = (next: Partial<{ closeToTray: boolean; openAtLogin: boolean }>) => {
+    setSettings((prev) => ({ closeToTray: prev?.closeToTray ?? true, openAtLogin: prev?.openAtLogin ?? false, ...next }));
+    void api.setShellSettings?.(next).then((res) => {
+      if (res) setSettings(res);
+    });
+  };
+
+  return (
+    <>
+      <div className="g-title">窗口</div>
+      <div className="group">
+        <div className="row">
+          <span className="lbl">
+            关闭窗口时缩到托盘
+            <small>{closeToTray ? '关掉以后，点 × 会直接退出' : '当前点 × 会直接退出'}</small>
+          </span>
+          <Tg checked={closeToTray} onChange={(v) => patch({ closeToTray: v })} label="关闭窗口时缩到托盘" />
+        </div>
+        {!isLinux && (
+          <div className="row">
+            <span className="lbl">
+              开机时启动
+              <small>开机后直接缩在托盘，不弹窗口</small>
+            </span>
+            <Tg checked={openAtLogin} onChange={(v) => patch({ openAtLogin: v })} label="开机时启动" />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
  * 设置 › 外观 › 检查更新（应用内更新，桌面版才有）：一行，名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
  * （刷新图标 / 「现在重启」/「去下载…」/ 什么都不放）。图标规则同 §6「行尾图标」：检查中旋转、此时点击无效；
  * 只有用户手动点的那次检查结果是「已是最新」时换成勾，1.5 秒后复原，后台自动检查不换勾。
@@ -2461,6 +2520,7 @@ export const AccountDock = memo(function AccountDock({
           <Tg checked={perfPriority} onChange={onPerfPriority} label="性能优先" />
         </div>
       </div>
+      <WindowShellGroup />
       <UpdateGroup version={appVersion} />
       <p className="rp-foot">下次打开会回到这次的歌单和正在播放的歌</p>
     </>

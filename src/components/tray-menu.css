@@ -1,0 +1,166 @@
+/* 自绘玻璃托盘菜单窗口（U3，规格：lyrae-titlebar-tray-spec.md §B）
+   16px 透明外边距留给外投影，可见卡片 256px 宽、14px 圆角、rgba(14,14,17,.90) + 封面主色 15% 漫射光。 */
+
+.tray-wrap {
+  width: 288px;
+  padding: 16px;
+  background: transparent;
+}
+
+.tray-card {
+  width: 256px;
+  padding: 8px;
+  border-radius: 14px;
+  background-color: rgba(14, 14, 17, 0.9);
+  background-image: var(--tray-glow, none);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 1px 0 0 rgba(255, 255, 255, 0.06),
+    0 10px 28px rgba(0, 0, 0, 0.56);
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+  transition:
+    opacity 100ms ease,
+    transform 100ms ease;
+}
+
+.tray-card[data-edge='top'] {
+  transform: translateY(-6px) scale(0.97);
+}
+
+.tray-card[data-edge='left'] {
+  transform: translateX(-6px) scale(0.97);
+}
+
+.tray-card[data-edge='right'] {
+  transform: translateX(6px) scale(0.97);
+}
+
+.tray-card.is-shown {
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+  transition:
+    opacity 160ms var(--ease-std),
+    transform 160ms var(--ease-std);
+}
+
+.tray-music {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tray-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  flex: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.tray-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tray-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.tray-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tray-artist {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tray-music:hover .tray-title {
+  color: #ffffff;
+}
+
+.tray-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 2px 0 6px;
+}
+
+.tray-ctrl {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-row);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  outline: none;
+  transition:
+    color 0.18s var(--ease-std),
+    transform 0.18s var(--ease-std);
+}
+
+.tray-ctrl:hover {
+  color: var(--fg);
+  transform: scale(1.07);
+}
+
+.tray-ctrl:active {
+  transform: scale(0.96);
+}
+
+.tray-sep {
+  height: 1px;
+  background: var(--hair);
+  margin: 4px 6px;
+}
+
+.tray-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+.tray-row {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-row);
+  font-size: 13px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  outline: none;
+  transition: color 0.12s ease;
+}
+
+.tray-row:hover {
+  color: var(--fg);
+}

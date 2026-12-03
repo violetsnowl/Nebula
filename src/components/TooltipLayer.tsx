@@ -75,20 +75,21 @@ export function TooltipLayer() {
         const bw = bubble.offsetWidth;
         const bh = bubble.offsetHeight;
         const s = tipSide(target);
+        const topEdge = document.documentElement.hasAttribute('data-native-shell') ? 44 : EDGE;
         if (s !== 'top') {
           // 侧边小球：提示往画面内侧出，垂直居中于目标，相距 10px；上下夹在窗口内
           const left = s === 'right' ? rect.right + SIDE_GAP : rect.left - SIDE_GAP - bw;
           const top = rect.top + rect.height / 2 - bh / 2;
           setPos({
             left: Math.round(Math.max(EDGE, Math.min(left, window.innerWidth - bw - EDGE))),
-            top: Math.round(Math.max(EDGE, Math.min(top, window.innerHeight - bh - EDGE))),
+            top: Math.round(Math.max(topEdge, Math.min(top, window.innerHeight - bh - EDGE))),
           });
           return;
         }
         let left = rect.left + rect.width / 2 - bw / 2;
         left = Math.max(EDGE, Math.min(left, window.innerWidth - bw - EDGE));
-        const top = rect.top < bh + 16 ? rect.bottom + GAP : rect.top - bh - GAP;
-        setPos({ left: Math.round(left), top: Math.round(top) });
+        const top = rect.top < bh + topEdge + 8 ? rect.bottom + GAP : rect.top - bh - GAP;
+        setPos({ left: Math.round(left), top: Math.round(Math.max(topEdge, top)) });
       });
     };
 

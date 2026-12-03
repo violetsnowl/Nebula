@@ -9,6 +9,7 @@ import { LyricPage } from './components/LyricPage';
 import { TravelStage } from './components/TravelStage';
 import { StageCanvas } from './components/StageCanvas';
 import { TopBar } from './components/TopBar';
+import { WindowControls } from './components/WindowControls';
 import { AccountDock } from './components/AccountDock';
 import { PlaylistDock } from './components/PlaylistDock';
 import { LoginSheet } from './components/LoginSheet';
@@ -206,9 +207,31 @@ export default function App() {
   } = lyrics;
 
   // ---------- 边缘感应面板（useEdgePanels） ----------
-  const edgePanels = useEdgePanels({ contextMenuRef });
-  const { edge, near, showPanel, enterTop, leaveTop, enterRight, leaveRight, enterLeft, leaveLeft, pinLeft, pinRight } =
+  const nativeShell = typeof window !== 'undefined' && !!window.nebulaAPI?.nativeShell;
+  const edgePanels = useEdgePanels({ contextMenuRef, nativeShell });
+  const { edge, near, showPanel, hidePanel, enterTop, leaveTop, enterRight, leaveRight, enterLeft, leaveLeft, pinLeft, pinRight } =
     edgePanels;
+
+  const openTopSearch = useCallback(
+    (focusInput = false) => {
+      showPanel('top');
+      if (!focusInput) return;
+      requestAnimationFrame(() => {
+        const pill = document.querySelector<HTMLButtonElement>('.topbar .gooey-pill.is-collapsed');
+        if (pill) pill.click();
+        window.setTimeout(() => {
+          document.querySelector<HTMLInputElement>('.topbar input[type="search"]')?.focus();
+        }, 20);
+      });
+    },
+    [showPanel],
+  );
+
+  const closeTopSearch = useCallback(() => {
+    const input = document.querySelector<HTMLInputElement>('.topbar input[type="search"]');
+    if (input && document.activeElement === input) input.blur();
+    hidePanel('top');
+  }, [hidePanel]);
 
   // 低频播放状态（不含 currentTime/duration；高频值由叶子组件订阅）
   const playerState = usePlayback();
@@ -747,6 +770,14 @@ export default function App() {
         onLeave={leaveTop}
         onOpenLocal={importer.openLocal}
       />
+
+      {nativeShell && (
+        <WindowControls
+          searchOpen={edge.top}
+          onOpenSearch={openTopSearch}
+          onCloseSearch={closeTopSearch}
+        />
+      )}
 
       <AccountDock
         visible={edge.right}

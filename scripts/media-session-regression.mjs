@@ -76,7 +76,7 @@ test('换歌更新元数据，播放状态跟随播放意图，进度只在需�
   assert.equal(s.metadata.artwork.length, 2);
   assert.equal(s.metadata.artwork[0].src, q[0].cover);
   assert.equal(s.playbackState, 'playing');
-  assert.deepEqual(reports.at(-1), { hasSong: true, playing: true });
+  assert.deepEqual(reports.at(-1), { hasSong: true, playing: true, title: '歌1', artist: '手1', cover: q[0].cover });
   const first = s.positions.at(-1);
   assert.equal(first.duration, 240);
   assert.equal(first.playbackRate, 1);
@@ -90,18 +90,19 @@ test('换歌更新元数据，播放状态跟随播放意图，进度只在需�
   // 暂停：状态变 paused，进度重报一次
   audioPlayer.toggle();
   assert.equal(s.playbackState, 'paused');
-  assert.deepEqual(reports.at(-1), { hasSong: true, playing: false });
+  assert.deepEqual(reports.at(-1), { hasSong: true, playing: false, title: '歌1', artist: '手1', cover: q[0].cover });
   // 换歌：元数据换掉，无封面的歌没有 artwork
   audioPlayer.playSong(q[2], q);
   await tick();
   assert.equal(s.metadata.title, '歌3');
   assert.deepEqual(s.metadata.artwork, []);
   assert.equal(s.playbackState, 'playing');
+  assert.deepEqual(reports.at(-1), { hasSong: true, playing: true, title: '歌3', artist: '手3', cover: '' });
   // 停止：清空
   audioPlayer.stop();
   assert.equal(s.metadata, null);
   assert.equal(s.playbackState, 'none');
-  assert.deepEqual(reports.at(-1), { hasSong: false, playing: false });
+  assert.deepEqual(reports.at(-1), { hasSong: false, playing: false, title: '', artist: '', cover: '' });
   off();
 });
 

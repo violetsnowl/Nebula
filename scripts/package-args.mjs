@@ -30,19 +30,26 @@ function optionValue(argv, name) {
  */
 export function parsePackageArgs(argv) {
   const platform = Object.entries(PLATFORMS).find(([flag]) => argv.includes(flag))?.[1];
-  if (!platform) throw new Error('用法：node scripts/package-app.mjs --win | --mac | --linux [--version <x.y.z> [--test-user-data-dir <绝对路径>]]');
+  if (!platform) throw new Error('用法：node scripts/package-app.mjs --win | --mac | --linux [--version <x.y.z> [--test-user-data-dir <绝对路径>] [--test-native-shell]]');
   const version = optionValue(argv, '--version');
   const testUserDataDir = optionValue(argv, '--test-user-data-dir');
+  const testNativeShell = argv.includes('--test-native-shell');
   if (version !== undefined && !VERSION_RE.test(version)) throw new Error(`--version 必须是 x.y.z，收到「${version}」`);
   if (testUserDataDir !== undefined) {
     if (version === undefined) throw new Error('--test-user-data-dir 必须和 --version 同时给');
     if (!testUserDataDir || !path.isAbsolute(testUserDataDir)) throw new Error(`--test-user-data-dir 必须是绝对路径，收到「${testUserDataDir}」`);
   }
-  return { platform, ...(version !== undefined ? { version } : {}), ...(testUserDataDir !== undefined ? { testUserDataDir } : {}) };
+  if (testNativeShell && version === undefined) throw new Error('--test-native-shell 必须和 --version 同时给');
+  return {
+    platform,
+    ...(version !== undefined ? { version } : {}),
+    ...(testUserDataDir !== undefined ? { testUserDataDir } : {}),
+    ...(testNativeShell ? { testNativeShell: true } : {}),
+  };
 }
 
 /** 暂存目录里最终的 package.json 内容（名字 / 版本 / 入口等取自根 package.json，保留装好的 dependencies）。 */
-export function buildStagedPackage({ rootPkg, stagedPkg, version, testUserDataDir }) {
+export function buildStagedPackage({ rootPkg, stagedPkg, version, testUserDataDir, testNativeShell }) {
   const pkg = {
     name: rootPkg.name,
     productName: rootPkg.productName,
@@ -55,17 +62,21 @@ export function buildStagedPackage({ rootPkg, stagedPkg, version, testUserDataDi
     dependencies: stagedPkg.dependencies,
     // 只在测试包里出现
     ...(testUserDataDir ? { lyraeTestUserDataDir: testUserDataDir } : {}),
+    ...(testNativeShell ? { lyraeTestNativeShell: true } : {}),
   };
   for (const k of Object.keys(pkg)) if (pkg[k] === undefined) delete pkg[k];
   return pkg;
 }
 
 /**
- * 断言：没给 --test-user-data-dir 时，最终 package.json 里不能有 lyraeTestUserDataDir；给了就必须正好等于它。
- * 违反就抛错——这是「正式包不会带测试目录」的最后一道闸（第 1 步 C 的 CI 还会再查一遍）。
+ * 断言：没给对应测试开关时，最终 package.json 里不能有 lyraeTestUserDataDir / lyraeTestNativeShell；给了就必须吻合。
+ * 违反就抛错——这是「正式包不会带测试字段」的最后一道闸。
  */
-export function assertTestFieldPolicy(pkg, testUserDataDir) {
+export function assertTestFieldPolicy(pkg, testUserDataDir, testNativeShell = false) {
   const has = Object.prototype.hasOwnProperty.call(pkg, 'lyraeTestUserDataDir');
   if (!testUserDataDir && has) throw new Error('正式构建的 package.json 里不能有 lyraeTestUserDataDir');
   if (testUserDataDir && pkg.lyraeTestUserDataDir !== testUserDataDir) throw new Error('测试包的 lyraeTestUserDataDir 与 --test-user-data-dir 不一致');
+  const hasShell = Object.prototype.hasOwnProperty.call(pkg, 'lyraeTestNativeShell');
+  if (!testNativeShell && hasShell) throw new Error('正式构建的 package.json 里不能有 lyraeTestNativeShell');
+  if (testNativeShell && pkg.lyraeTestNativeShell !== true) throw new Error('测试包的 lyraeTestNativeShell 必须为 true');
 }

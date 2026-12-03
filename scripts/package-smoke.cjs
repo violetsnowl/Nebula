@@ -170,7 +170,7 @@ const nativeFiles = (dir) => {
     if (!ready) throw new Error('等不到远程调试口 ' + port);
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 60000 });
     const context = browser.contexts()[0];
-    const isMain = (p) => /\/index\.html(\?|#|$)/.test(p.url());
+    const isMain = (p) => !/[?&]tray=1(?:&|$)/.test(p.url()) && /\/index\.html(\?|#|$)/.test(p.url());
     let page;
     for (let i = 0; i < 240 && !page; i++) {
       page = context.pages().find(isMain);
@@ -211,6 +211,15 @@ const nativeFiles = (dir) => {
     const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
     const foot = await page.evaluate(() => document.querySelector('.rp-foot')?.innerText || '');
     rec('外观页「检查更新」分组显示「Lyrae v<版本>」', aboutRow === 'Lyrae v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
+    const nativeShell = await page.evaluate(() => !!window.nebulaAPI?.nativeShell);
+    if (nativeShell) {
+      const winGroup = await page.evaluate(() => {
+        const titles = [...document.querySelectorAll('.sd-panel .g-title')].map((x) => x.textContent.trim());
+        const hasSwitches = !!document.querySelector('.sd-panel [aria-label="关闭窗口时缩到托盘"]') && !!document.querySelector('.sd-panel [aria-label="开机时启动"]');
+        return { titles, hasSwitches };
+      });
+      rec('原生外壳包：外观页显示「窗口」分组与两个开关', winGroup.titles.includes('窗口') && winGroup.hasSwitches, winGroup);
+    }
 
     // 3) 网易云：二维码 + 不登录搜索
     const qr = await page.evaluate(() => window.nebulaAPI.loginQrFor('netease'));
@@ -280,7 +289,19 @@ const nativeFiles = (dir) => {
     rec('主进程日志无 Cannot find module / ENOENT', bad.length === 0, bad.slice(0, 5));
     rec('日志文件 logs/main.log 已写出，带时间戳和启动信息', /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} INFO \[启动\] Lyrae /m.test(fileLog) && /packaged=true/.test(fileLog), fileLog.split('\n')[0]);
 
-    // 9) 关窗口（像用户点 ×）→ 3 秒内没有残留进程
+    // 9) 关窗口（像用户点 ×）
+    if (nativeShell) {
+      // 原生外壳包默认关窗缩到托盘：点 × 后进程仍在、第二次启动恢复；关掉「缩到托盘」后再点 × 才退出
+      closeMainWindow(child.pid);
+      await sleep(1200);
+      const stayed = lyraeProcs() > 0;
+      rec('原生外壳包：点 × 缩到托盘、进程仍在运行', stayed, { procs: lyraeProcs() });
+      const wake = spawn(exe, [userDataArg], { stdio: 'ignore' });
+      await sleep(2000);
+      killTree(wake.pid); // 第二个进程正常应已自行退出
+      await page.evaluate(() => window.nebulaAPI.setShellSettings({ closeToTray: false }));
+      await sleep(200);
+    }
     await browser.close().catch(() => {});
     browser = null;
     closeMainWindow(child.pid);

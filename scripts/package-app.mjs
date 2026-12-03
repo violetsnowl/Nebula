@@ -32,9 +32,9 @@ try {
   console.error(err.message);
   process.exit(2);
 }
-const { platform, version: versionOverride, testUserDataDir } = args;
+const { platform, version: versionOverride, testUserDataDir, testNativeShell } = args;
 // 测试包输出到 lyrae-dist/test-builds/<版本>/，不和正式产物混在一起
-const outputDir = testUserDataDir ? path.join(distRoot, 'test-builds', versionOverride) : distRoot;
+const outputDir = testUserDataDir || testNativeShell ? path.join(distRoot, 'test-builds', versionOverride) : distRoot;
 
 // ---- 下载缓存放 E 盘（C 盘只出不进）。只在本进程里设，子进程（npm、electron-builder）继承 ----
 const cacheRoot = process.env.LYRAE_CACHE_ROOT || (process.platform === 'win32' ? 'E:\\devtools' : '');
@@ -188,11 +188,11 @@ run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], staging);
 // 3) 装完以后再改写 package.json：名字 / 版本 / 入口等取自根 package.json，保留装好的 dependencies
 step('改写暂存目录 package.json');
 const stagedPkg = JSON.parse(fs.readFileSync(path.join(staging, 'package.json'), 'utf8'));
-const finalPkg = buildStagedPackage({ rootPkg, stagedPkg, version: versionOverride, testUserDataDir });
-assertTestFieldPolicy(finalPkg, testUserDataDir);
+const finalPkg = buildStagedPackage({ rootPkg, stagedPkg, version: versionOverride, testUserDataDir, testNativeShell });
+assertTestFieldPolicy(finalPkg, testUserDataDir, testNativeShell);
 fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify(finalPkg, null, 2) + '\n');
 // 再从磁盘读回来断一次：以实际写进去的文件为准
-assertTestFieldPolicy(JSON.parse(fs.readFileSync(path.join(staging, 'package.json'), 'utf8')), testUserDataDir);
+assertTestFieldPolicy(JSON.parse(fs.readFileSync(path.join(staging, 'package.json'), 'utf8')), testUserDataDir, testNativeShell);
 
 // 3b) 解灰引擎不进安装包：换成禁用桩，删掉它拖进来的服务端，再清掉因此无人依赖的包
 step('换掉解灰引擎（禁用桩），清理无人依赖的包');

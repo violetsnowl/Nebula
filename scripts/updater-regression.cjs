@@ -187,6 +187,14 @@ test('打包脚本：没给 --test-user-data-dir 时，最终 package.json 里�
   // 仓库根 package.json 本身不能带
   const root = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.equal('lyraeTestUserDataDir' in root, false);
+  assert.equal('lyraeTestNativeShell' in root, false);
+
+  // --test-native-shell 政策同样严格
+  const withShell = buildStagedPackage({ rootPkg, stagedPkg, version: '0.9.7', testUserDataDir: abs, testNativeShell: true });
+  assert.equal(withShell.lyraeTestNativeShell, true);
+  assertTestFieldPolicy(withShell, abs, true);
+  assert.throws(() => assertTestFieldPolicy({ ...formal, lyraeTestNativeShell: true }, undefined, false), /不能有 lyraeTestNativeShell/);
+  assert.throws(() => assertTestFieldPolicy(test, abs, true), /lyraeTestNativeShell 必须为 true/);
 });
 
 // ---------- 状态机 ----------

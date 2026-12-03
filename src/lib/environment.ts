@@ -224,5 +224,7 @@ export function applyEnvironment(env: EnvPalette, envMode: boolean): void {
   root.setProperty('--ebase', css(env.base));
   root.setProperty('--acc', css(env.acc));
   root.setProperty('--env-lum', lum.toFixed(3));
-  root.setProperty('--tint-adapt', (0.22 * smoothstep(0.45, 0.7, lum)).toFixed(3));
+  const adapt = 0.22 * smoothstep(0.45, 0.7, lum);
+  root.setProperty('--tint-adapt', adapt.toFixed(3));
+  document.documentElement.toggleAttribute('data-light-adapt', adapt > 0);
 }

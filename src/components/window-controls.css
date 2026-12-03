@@ -1,0 +1,162 @@
+/* 自绘窗口栏（U1，规格：lyrae-titlebar-tray-spec.md §A）
+   仅在 data-native-shell 启用时挂载；三键尺寸 46×36，关闭键 ::before 红底为设计系统唯一背景例外。 */
+
+.wb-drag {
+  position: fixed;
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 32px;
+  z-index: 88;
+  -webkit-app-region: drag;
+}
+
+.wb-root[data-maximized] .wb-drag {
+  top: 0;
+  height: 36px;
+}
+
+/* 顶部正中横向光痕 + 140×20px no-drag 感应区（替代全宽触顶滑出） */
+.wb-sensor {
+  position: fixed;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 140px;
+  height: 20px;
+  z-index: 92;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.wb-sensor.is-suppressed {
+  pointer-events: none;
+}
+
+.wb-seam {
+  width: 64px;
+  height: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  opacity: 0.22;
+  transition:
+    opacity 0.3s ease,
+    width 0.3s var(--ease-std);
+}
+
+.wb-sensor:not(.is-suppressed):hover .wb-seam {
+  opacity: 0.75;
+  width: 96px;
+}
+
+.wb-sensor.is-hidden .wb-seam,
+.wb-root[data-blurred] .wb-seam,
+.app[data-listen]:not([data-listen-pin]) .wb-seam {
+  opacity: 0;
+}
+
+.app[data-listen]:not([data-listen-pin]) .wb-sensor {
+  pointer-events: none;
+}
+
+/* 右上角三键热区（46×36 × 3 = 138×36，Mac 下不渲染） */
+.wb-btns {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 138px;
+  height: 36px;
+  display: flex;
+  z-index: 95;
+  -webkit-app-region: no-drag;
+  transition: opacity 0.7s ease;
+}
+
+.app[data-listen]:not([data-listen-pin]) .wb-btns {
+  opacity: 0;
+}
+
+.wb-btn {
+  position: relative;
+  width: 46px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.wb-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0.45;
+  transition:
+    opacity 0.18s var(--ease-std),
+    transform 0.18s var(--ease-std),
+    color 0.12s var(--ease-std);
+}
+
+.wb-root[data-blurred] .wb-icon {
+  opacity: 0.22;
+}
+
+/* 最小化 / 最大化：悬停只提亮、放大 1.07，绝不加底色 */
+.wb-btn:not(.wb-close):hover .wb-icon {
+  opacity: 1;
+  transform: scale(1.07);
+}
+
+.wb-btn:not(.wb-close):active .wb-icon {
+  opacity: 1;
+  transform: scale(0.96);
+}
+
+/* 关闭键：红底画在 ::before 上，热区始终为直角 46×36；最大化时右上角归 0 */
+.wb-close::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0 8px 0 10px;
+  background: var(--danger-fill);
+  opacity: 0;
+  transition:
+    opacity 0.12s var(--ease-std),
+    background 0.12s var(--ease-std);
+}
+
+.wb-root[data-maximized] .wb-close::before {
+  border-radius: 0 0 0 10px;
+}
+
+.wb-close:hover::before {
+  opacity: 1;
+}
+
+.wb-close:active::before {
+  opacity: 1;
+  background: var(--danger-fill-active);
+}
+
+.wb-close:hover .wb-icon {
+  opacity: 1;
+  color: #ffffff;
+}
+
+.wb-close:active .wb-icon {
+  opacity: 1;
+  color: #ffffff;
+  transform: scale(0.96);
+}

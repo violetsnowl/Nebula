@@ -14,6 +14,8 @@ const SEAM_NEAR = 120;
 interface UseEdgePanelsOptions {
   /** 右键菜单打开时暂停边缘隐藏（useOverlays.contextMenuRef）。 */
   contextMenuRef: RefObject<{ x: number; y: number; track: unknown } | null>;
+  /** 原生自绘壳启用时：屏蔽顶部全宽触顶滑出，且右/左侧边分别屏蔽顶部 48px / 36px。 */
+  nativeShell?: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ interface UseEdgePanelsOptions {
  * 顶部/右侧/左侧面板的显示状态、热点触发、移出防抖。
  * 只接收组合层传入的 ref，不依赖其他 hook。
  */
-export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
+export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePanelsOptions) {
   const [edge, setEdge] = useState<Record<EdgeKey, boolean>>({ top: false, right: false, left: false });
   const edgeHoverRef = useRef<Record<EdgeKey, boolean>>({ top: false, right: false, left: false });
   const edgeTimerRef = useRef<Record<EdgeKey, number>>({ top: 0, right: 0, left: 0 });
@@ -37,15 +39,26 @@ export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
    */
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
 
-  const pointerStillIn = useCallback((k: EdgeKey): boolean => {
-    const p = pointerRef.current;
-    if (!p) return false;
-    if (k === 'top') return p.y <= EDGE_HOTSPOT;
-    if (k === 'right' ? p.x >= window.innerWidth - EDGE_HOTSPOT : p.x <= EDGE_HOTSPOT) return true;
-    // 热区外：指针若还压在这一侧的小球 / 面板上，也不收（未浮出的小球 pointer-events:none，不会命中）
-    const el = document.elementFromPoint(p.x, p.y);
-    return !!el?.closest(k === 'left' ? '.side-dock.sd-left' : '.side-dock.sd-right');
-  }, []);
+  const pointerStillIn = useCallback(
+    (k: EdgeKey): boolean => {
+      const p = pointerRef.current;
+      if (!p) return false;
+      if (k === 'top') {
+        if (!nativeShell) return p.y <= EDGE_HOTSPOT;
+        const el = document.elementFromPoint(p.x, p.y);
+        return !!el?.closest('.topbar .top-bar, .wb-sensor');
+      }
+      if (k === 'right') {
+        if (p.x >= window.innerWidth - EDGE_HOTSPOT && (!nativeShell || p.y >= 48)) return true;
+      } else if (p.x <= EDGE_HOTSPOT && (!nativeShell || p.y >= 36)) {
+        return true;
+      }
+      // 热区外：指针若还压在这一侧的小球 / 面板上，也不收（未浮出的小球 pointer-events:none，不会命中）
+      const el = document.elementFromPoint(p.x, p.y);
+      return !!el?.closest(k === 'left' ? '.side-dock.sd-left' : '.side-dock.sd-right');
+    },
+    [nativeShell],
+  );
 
   const showPanel = useCallback((k: EdgeKey) => {
     if (edgeTimerRef.current[k]) {
@@ -53,6 +66,14 @@ export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
       edgeTimerRef.current[k] = 0;
     }
     setEdge((prev) => (prev[k] ? prev : { ...prev, [k]: true }));
+  }, []);
+
+  const hidePanel = useCallback((k: EdgeKey) => {
+    if (edgeTimerRef.current[k]) {
+      window.clearTimeout(edgeTimerRef.current[k]);
+      edgeTimerRef.current[k] = 0;
+    }
+    setEdge((prev) => (prev[k] ? { ...prev, [k]: false } : prev));
   }, []);
 
   const scheduleHidePanel = useCallback(
@@ -100,14 +121,18 @@ export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
       if (t?.closest('.edge-panel') || t?.closest('.dock') || t?.closest('.side-dock')) return;
       const x = e.clientX;
       const y = e.clientY;
-      const nl = x <= SEAM_NEAR;
-      const nr = x >= window.innerWidth - SEAM_NEAR;
+      const nl = x <= SEAM_NEAR && (!nativeShell || y >= 36);
+      const nr = x >= window.innerWidth - SEAM_NEAR && (!nativeShell || y >= 48);
       setNear((prev) => (prev.left === nl && prev.right === nr ? prev : { left: nl, right: nr }));
-      if (y <= EDGE_HOTSPOT) showPanel('top');
-      else scheduleHidePanel('top');
-      if (x >= window.innerWidth - EDGE_HOTSPOT) showPanel('right');
+      if (!nativeShell) {
+        if (y <= EDGE_HOTSPOT) showPanel('top');
+        else scheduleHidePanel('top');
+      } else if (!t?.closest('.wb-sensor')) {
+        scheduleHidePanel('top');
+      }
+      if (x >= window.innerWidth - EDGE_HOTSPOT && (!nativeShell || y >= 48)) showPanel('right');
       else scheduleHidePanel('right');
-      if (x <= EDGE_HOTSPOT) showPanel('left');
+      if (x <= EDGE_HOTSPOT && (!nativeShell || y >= 36)) showPanel('left');
       else scheduleHidePanel('left');
     };
     // 指针离开窗口：之后不会再有 pointermove，位置作废并按原规则收起（否则从 x=0 甩出窗口会一直停着）
@@ -121,7 +146,7 @@ export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
       document.removeEventListener('pointermove', onMove);
       document.documentElement.removeEventListener('pointerleave', onLeaveWindow);
     };
-  }, [showPanel, scheduleHidePanel, contextMenuRef]);
+  }, [showPanel, scheduleHidePanel, contextMenuRef, nativeShell]);
 
   /** 侧面板开 / 关时调用：打开 = 钉住并保持显示；关闭 = 解除钉住，鼠标不在上面就按延迟收起。 */
   const setPinned = useCallback(
@@ -142,5 +167,5 @@ export function useEdgePanels({ contextMenuRef }: UseEdgePanelsOptions) {
   const enterLeft = useCallback(() => enterPanel('left'), [enterPanel]);
   const leaveLeft = useCallback(() => leavePanel('left'), [leavePanel]);
 
-  return { edge, near, showPanel, enterTop, leaveTop, enterRight, leaveRight, enterLeft, leaveLeft, pinLeft, pinRight };
+  return { edge, near, showPanel, hidePanel, enterTop, leaveTop, enterRight, leaveRight, enterLeft, leaveLeft, pinLeft, pinRight };
 }

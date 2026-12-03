@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu, nativeImage, Tray, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -6,10 +6,11 @@ const http = require('http');
 const { pathToFileURL } = require('url');
 const { createSheetHost } = require('./embeddedSheet.cjs');
 const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
-const { resolveUserDataDir, testUserDataDirOf } = require('./userDataLocation.cjs');
+const { resolveUserDataDir, testUserDataDirOf, testNativeShellOf } = require('./userDataLocation.cjs');
 const { createUpdater } = require('./updater.cjs');
 const { createFileLogger, mirrorConsole } = require('./logger.cjs');
 const { createThumbar } = require('./thumbar.cjs');
+const { createTrayShell, loadShellSettings, saveShellSettings, defaultShellSettings } = require('./tray.cjs');
 const {
   isAllowedExternalUrl,
   describeUrl,
@@ -35,7 +36,12 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 // 直接用它、跳过上面所有判断，并且优先于命令行的 --user-data-dir。理由：整包更新完成后，安装器经资源管理器
 // 拉起新版，命令行开关和环境变量都会丢，本机验收更新时只能靠写进包里的目录，新进程才不会落到真实资料上。
 // 正式包的 package.json 绝没有这个字段（打包脚本断言）。
-const testUserDataDir = testUserDataDirOf(require('../package.json'));
+const pkgJson = require('../package.json');
+const testUserDataDir = testUserDataDirOf(pkgJson);
+// 第 2 批自绘窗口栏与托盘外壳：只在开发版（!app.isPackaged）认 LYRAE_NATIVE_SHELL=1，或测试包显式写进 lyraeTestNativeShell。
+const testNativeShell = testNativeShellOf(pkgJson);
+const NATIVE_SHELL = (!app.isPackaged && process.env.LYRAE_NATIVE_SHELL === '1') || testNativeShell;
+const START_HIDDEN = NATIVE_SHELL && process.argv.includes('--hidden');
 if (testUserDataDir) {
   app.setPath('userData', testUserDataDir);
   console.log(`[数据目录] 测试包，固定使用 ${testUserDataDir}`);
@@ -146,13 +152,24 @@ const DEV_URL = resolveDevUrl(process.env, app.isPackaged);
 let mainWindow = null;
 /** 任务栏缩略图按钮（Windows；app ready 后创建，见 thumbar.cjs）。 */
 let thumbar = null;
-// 又启动了一次天琴：把已有窗口恢复并拉到前面（第二个进程已在上面自己退出）
-app.on('second-instance', () => {
+/** 托盘图标与托盘菜单窗口（NATIVE_SHELL 打开时创建，见 tray.cjs）。 */
+let trayShell = null;
+let shellSettings = defaultShellSettings();
+let isQuitting = false;
+const SHELL_SETTINGS_FILE = () => path.join(app.getPath('userData'), 'shell-settings.json');
+
+function showMainWindow() {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (!win) return;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
+  win.moveTop?.();
   win.focus();
+}
+
+// 又启动了一次天琴：把已有窗口恢复并拉到前面（第二个进程已在上面自己退出；藏在托盘里也同样拉起来）
+app.on('second-instance', () => {
+  showMainWindow();
 });
 /** 内嵌页面宿主：第三方登录页 / 验证页都显示在主窗口自己的弹窗里，不另开带系统标题栏的窗口。 */
 const sheetHost = createSheetHost({ WebContentsView, ipcMain, getMainWindow: () => mainWindow });
@@ -520,6 +537,29 @@ function trackWindowState(win) {
 // 应用图标：开发期直接读 build/ 下的资产（打包后由 electron-builder 写进可执行文件）
 const APP_ICON = path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
+function notifyCloseToTray() {
+  if (!shellSettings || shellSettings.closeNotified) return;
+  shellSettings = saveShellSettings(SHELL_SETTINGS_FILE(), { closeNotified: true }, shellSettings);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:shell-settings:changed', shellSettings);
+  console.log('[托盘] 首次缩到托盘，提示用户可从托盘退出');
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'Lyrae',
+        body: 'Lyrae 还在后台播放，可以从托盘图标退出',
+        ...(fs.existsSync(APP_ICON) ? { icon: APP_ICON } : {}),
+      }).show();
+    }
+  } catch {
+    /* 部分桌面通知服务不可用：忽略 */
+  }
+}
+
+function windowStateOf(win) {
+  if (!win || win.isDestroyed()) return { maximized: false, focused: true };
+  return { maximized: win.isMaximized(), focused: win.isFocused() };
+}
+
 function createWindow() {
   const ws = readWindowState();
   const win = new BrowserWindow({
@@ -527,6 +567,12 @@ function createWindow() {
     height: ws.height,
     ...(ws.x !== undefined ? { x: ws.x, y: ws.y } : {}),
     ...(fs.existsSync(APP_ICON) ? { icon: APP_ICON } : {}),
+    show: !START_HIDDEN,
+    ...(NATIVE_SHELL
+      ? process.platform === 'darwin'
+        ? { titleBarStyle: 'hiddenInset' }
+        : { frame: false }
+      : {}),
     minWidth: 1024,
     minHeight: 700,
     backgroundColor: '#0a0b15',
@@ -539,10 +585,44 @@ function createWindow() {
     },
   });
   mainWindow = win;
-  if (ws.maximized) win.maximize();
+  let pendingMaximize = START_HIDDEN && ws.maximized;
+  if (ws.maximized && !START_HIDDEN) win.maximize();
+  win.on('show', () => {
+    if (pendingMaximize) {
+      pendingMaximize = false;
+      win.maximize();
+    }
+  });
   trackWindowState(win);
+  if (NATIVE_SHELL) {
+    const pushWinState = () => {
+      if (!win.isDestroyed()) win.webContents.send('nebula:window:state-changed', windowStateOf(win));
+    };
+    for (const ev of ['maximize', 'unmaximize', 'focus', 'blur']) win.on(ev, pushWinState);
+    win.webContents.on('did-finish-load', pushWinState);
+    win.on('close', (event) => {
+      if (isQuitting) return;
+      if (process.platform === 'darwin') {
+        event.preventDefault();
+        win.hide();
+        return;
+      }
+      if (trayShell?.hasTray && shellSettings?.closeToTray) {
+        event.preventDefault();
+        win.hide();
+        notifyCloseToTray();
+      }
+    });
+  }
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
+    // trayShell 的预建隐藏菜单窗会让 BrowserWindow.getAllWindows() 仍为 1，
+    // 所以当主窗口真正被关掉（而非缩到托盘）时必须主动清掉托盘与菜单窗并退出。
+    if (process.platform !== 'darwin' && (!NATIVE_SHELL || isQuitting || !trayShell?.hasTray || !shellSettings?.closeToTray)) {
+      isQuitting = true;
+      trayShell?.dispose();
+      app.quit();
+    }
   });
   // 任务栏缩略图按钮：窗口第一次画出来、每次重新显示、页面重载后都要再设一次（窗口没显示时系统会拒绝）
   // Windows 刚显示窗口时 Explorer 可能还没建好任务栏按钮，首次返回 false 时在 600ms / 1800ms 后补试一次
@@ -1015,11 +1095,22 @@ app.whenReady().then(async () => {
     },
   });
   const fromMainWindow = (event) => !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.on('nebula:shell-config', (event) => {
+    event.returnValue = { nativeShell: NATIVE_SHELL, platform: process.platform };
+  });
   ipcMain.handle('nebula:update:state', () => updater.getState());
   ipcMain.handle('nebula:update:check', () => updater.check());
-  ipcMain.handle('nebula:update:install', (event) => fromMainWindow(event) && updater.quitAndInstall());
+  ipcMain.handle('nebula:update:install', (event) => {
+    if (!fromMainWindow(event)) return false;
+    isQuitting = true;
+    return updater.quitAndInstall();
+  });
   ipcMain.handle('nebula:update:open-download', (event) => fromMainWindow(event) && updater.openDownload());
-  app.once('before-quit', () => updater.dispose());
+  app.once('before-quit', () => {
+    isQuitting = true;
+    updater.dispose();
+    trayShell?.dispose();
+  });
   // 只放行 http / https / mailto（file: / ms-settings: / search-ms: 等会让系统直接打开本机的东西）
   ipcMain.handle('nebula:open-external', (_event, payload) => {
     const url = String(payload?.url ?? '');
@@ -1037,14 +1128,94 @@ app.whenReady().then(async () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:media-command', command);
     },
   });
+  // 窗口控制 + 外壳设置 + 托盘菜单（NATIVE_SHELL 打开时激活行为；开关关着时也安全兜底）
+  shellSettings = loadShellSettings(SHELL_SETTINGS_FILE());
+  const applyLoginItem = (openAtLogin) => {
+    if (!NATIVE_SHELL || process.platform === 'linux') return;
+    try {
+      app.setLoginItemSettings({ openAtLogin: openAtLogin === true, args: ['--hidden'] });
+    } catch (err) {
+      console.warn(`[开机自启] 设置失败：${err instanceof Error ? err.message : ''}`);
+    }
+  };
+  ipcMain.handle('nebula:window:state', (event) => (fromMainWindow(event) ? windowStateOf(mainWindow) : { maximized: false, focused: false }));
+  ipcMain.on('nebula:window:minimize', (event) => {
+    if (fromMainWindow(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+  ipcMain.on('nebula:window:toggle-maximize', (event) => {
+    if (!fromMainWindow(event) || !mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.on('nebula:window:close', (event) => {
+    if (fromMainWindow(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+  ipcMain.on('nebula:window:traffic-lights', (event, visible) => {
+    if (process.platform !== 'darwin' || !fromMainWindow(event) || !mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setWindowButtonVisibility?.(visible === true);
+  });
+  ipcMain.handle('nebula:shell-settings:get', (event) => (fromMainWindow(event) ? { ...shellSettings } : defaultShellSettings()));
+  ipcMain.handle('nebula:shell-settings:set', (event, patch) => {
+    if (!fromMainWindow(event)) return { ...shellSettings };
+    const hadLogin = shellSettings.openAtLogin;
+    shellSettings = saveShellSettings(SHELL_SETTINGS_FILE(), patch, shellSettings);
+    if (shellSettings.openAtLogin !== hadLogin) applyLoginItem(shellSettings.openAtLogin);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:shell-settings:changed', shellSettings);
+    return { ...shellSettings };
+  });
+
+  if (NATIVE_SHELL) {
+    const indexHtmlPath = path.join(__dirname, '../dist/index.html');
+    const trayPreload = path.join(__dirname, 'preload.cjs');
+    trayShell = createTrayShell({
+      Tray,
+      BrowserWindow,
+      screen,
+      nativeImage,
+      iconPath: APP_ICON,
+      preloadPath: trayPreload,
+      loadMenuPage: (win) => {
+        if (DEV_URL) {
+          const u = new URL(DEV_URL);
+          u.searchParams.set('tray', '1');
+          return win.loadURL(u.toString());
+        }
+        return fs.existsSync(indexHtmlPath) ? win.loadFile(indexHtmlPath, { query: { tray: '1' } }) : win.loadURL('data:text/html,');
+      },
+      isSafeMenuNavigation: (url) => isAppNavigation(url, { devUrl: DEV_URL, indexHtmlPath }),
+      getMainWindow: () => mainWindow,
+      onCommand: (command) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:media-command', command);
+      },
+      onShowMain: showMainWindow,
+      onQuit: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    });
+    if (!app.isPackaged) app.__lyraeTray = trayShell;
+  }
+  const fromTrayMenu = (event) => !!trayShell?.isMenuSender(event.sender);
+  ipcMain.handle('nebula:tray:get-state', (event) => (fromTrayMenu(event) ? trayShell.getPlaybackState() : { hasSong: false, playing: false, title: '', artist: '', cover: '' }));
+  ipcMain.on('nebula:tray:action', (event, action) => {
+    if (fromTrayMenu(event)) trayShell?.handleAction(action);
+  });
+  ipcMain.on('nebula:tray:resize', (event, height) => {
+    if (fromTrayMenu(event)) trayShell?.setCardHeight(height);
+  });
+
   ipcMain.on('nebula:playback-state', (event, state) => {
-    if (fromMainWindow(event)) thumbar.update(state);
+    if (!fromMainWindow(event)) return;
+    thumbar.update(state);
+    trayShell?.updatePlayback(state);
   });
   createWindow();
+  trayShell?.schedulePrecreate(10000);
   updater.start(); // 开发版为 disabled，什么都不做
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
+    else if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
