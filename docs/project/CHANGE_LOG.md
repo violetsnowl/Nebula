@@ -6,6 +6,19 @@
 
 ---
 
+## #403 — 2026-12-03 — 发布第 2 步收尾：面向用户的 CHANGELOG、Issue 模板、社交预览图
+
+- 目标：补齐仓库门面剩下的三件；文字由 Claude 起草、neon 审定。
+- 改动点：
+  - 新增 `CHANGELOG.md`：写给使用者的 0.9.0 版本说明（中文为主，后附英文）。只写默认开启的功能；自绘窗口栏、托盘、关窗缩托盘、开机自启仍挂开关等用户验收，验收后再补。
+  - 新增 `.github/ISSUE_TEMPLATE/`：
+    - `bug_report.yml`：版本、系统、涉及的平台、现象、复现、日志路径（`<userData>/logs/main.log`），外加两项必勾：已查重、没贴 Cookie / 令牌；
+    - `feature_request.yml`：开头写明「绕过会员 / 解灰 / 下载受保护音频」的请求直接关闭，结尾必勾确认；
+    - `config.yml`：关闭空白 Issue，首次打开被系统拦下的问题分中英两条引到 README 的下载一节。
+  - 新增 `docs/media/social-preview.png`（1280×640）：左侧字标与一句话，右侧星云实拍出血。源文件在被忽略的 `outputs/social/`，需用户在仓库 Settings → Social preview 手动上传。
+- 验证：`pnpm build`、`pnpm qa` 全绿；三个模板经 js-yaml 解析通过；预览图逐像素看过，无账号信息。
+- 遗留与风险：自绘外壳验收通过后，CHANGELOG 要补「关窗缩到托盘、托盘菜单、开机自启」。
+
 ## #402 — 2026-12-03 — 更新转发 Worker `/latest.json` 代理返回正文并开放 CORS
 
 - 目标：让官网（`https://lyrae.top` 等浏览器环境）可直接跨域 `fetch('https://update.lyrae.top/latest.json')` 读取版本与下载链接，避免 302 跳转至无 CORS 头的 GitHub 资产域而被拦截。

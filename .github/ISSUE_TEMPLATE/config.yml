@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 下载与首次打开 / Installing and first launch
+    url: https://github.com/violetsnowl/Lyrae#下载
+    about: 系统提示「已保护你的电脑」或「已损坏」时，先看 README 的下载一节
+  - name: Installing and first launch (English)
+    url: https://github.com/violetsnowl/Lyrae/blob/main/README.en.md#download
+    about: If Windows or macOS blocks the first launch, see the Download section of the English README first

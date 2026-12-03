@@ -1,0 +1,80 @@
+name: 问题反馈 / Bug report
+description: Lyrae 出了问题、和预期不一样 / Something in Lyrae is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢你花时间反馈。请不要在这里贴出任何 Cookie、令牌、账号、手机号，或带有头像昵称的截图。
+        Thanks for reporting. Please never paste cookies, tokens, account details, phone numbers, or screenshots showing your avatar or username.
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: 在设置的「检查更新」里能看到；如果打不开 Lyrae，填安装包文件名里的版本号 / Shown under "Check for updates" in Settings; if Lyrae won't start, use the version in the installer's file name
+      placeholder: 0.9.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 系统 / Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS（Apple 芯片 / Apple silicon）
+        - macOS（Intel）
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: 涉及的平台 / Services involved
+      multiple: true
+      options:
+        - 不涉及某个平台 / Not service-specific
+        - 网易云音乐 / NetEase Cloud Music
+        - QQ 音乐 / QQ Music
+        - 酷狗音乐 / Kugou
+        - 酷我音乐 / Kuwo
+        - 波点音乐 / Bodian
+        - 汽水音乐 / Qishui
+        - Spotify
+        - YouTube Music
+        - Apple Music
+        - 本地音乐 / Local files
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 你看到了什么，原本期望看到什么 / What you saw, and what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎样复现 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: log
+    attributes:
+      label: 日志 / Log
+      description: |
+        日志文件 main.log 位于 / The log file main.log is in:
+        Windows `%APPDATA%\Lyrae\logs\` · macOS `~/Library/Application Support/Lyrae/logs/` · Linux `~/.config/Lyrae/logs/`
+        贴出错前后的一段即可，不用整份 / Paste the part around the error, not the whole file.
+        写入时已去掉 Cookie 和令牌，贴之前请再看一眼 / Cookies and tokens are stripped when written, but please look it over before pasting.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认 / Confirm
+      options:
+        - label: 我搜索过现有的 Issue，没有重复 / I searched existing issues and this is not a duplicate
+          required: true
+        - label: 我没有贴出任何 Cookie、令牌或账号信息 / I have not pasted any cookies, tokens or account details
+          required: true

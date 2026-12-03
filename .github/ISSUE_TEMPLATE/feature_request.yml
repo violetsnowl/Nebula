@@ -1,0 +1,36 @@
+name: 功能建议 / Feature request
+description: 想让 Lyrae 多做一件事，或把某件事做得更好 / Something you would like Lyrae to do, or do better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lyrae 只播放你有权限的完整歌曲。绕过会员限制、解锁灰色歌曲、下载加密音频这类建议不会被采纳，会直接关闭。
+        Lyrae only plays complete tracks you have access to. Requests to bypass subscriptions, unlock unavailable tracks or download protected audio will be closed.
+  - type: textarea
+    id: want
+    attributes:
+      label: 想要什么 / What you would like
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么需要 / Why it matters
+      description: 你在什么场景下会用到它，现在是怎么将就的 / When you would use it, and how you get by today
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: 其他 / Anything else
+      description: 草图、参考或相关平台 / Sketches, references or the services involved
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认 / Confirm
+      options:
+        - label: 我搜索过现有的 Issue，没有重复 / I searched existing issues and this is not a duplicate
+          required: true
+        - label: 这个建议不涉及绕过会员、解锁灰色歌曲或下载受保护的音频 / This does not involve bypassing subscriptions, unlocking unavailable tracks or downloading protected audio
+          required: true
