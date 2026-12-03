@@ -273,7 +273,7 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
 const UPDATE_TICK_HOLD = 1500;
 
 /**
- * 设置 › 外观 › 更新（应用内更新，桌面版才有）：一行，名称 = 天琴 + 当前版本，小字随状态变，行尾按状态三选一
+ * 设置 › 外观 › 检查更新（应用内更新，桌面版才有）：一行，名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
  * （刷新图标 / 「现在重启」/「去下载…」/ 什么都不放）。图标规则同 §6「行尾图标」：检查中旋转、此时点击无效；
  * 只有用户手动点的那次检查结果是「已是最新」时换成勾，1.5 秒后复原，后台自动检查不换勾。
  */
@@ -331,11 +331,11 @@ function UpdateGroup({ version }: { version: string }) {
   }
   return (
     <>
-      <div className="g-title">更新</div>
+      <div className="g-title">检查更新</div>
       <div className="group">
         <div className="row">
           <span className="lbl">
-            天琴{version ? ` v${version}` : ''}
+            Lyrae{version ? ` v${version}` : ''}
             {note && <small role="status">{note}</small>}
           </span>
           {tail}

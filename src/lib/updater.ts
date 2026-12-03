@@ -80,7 +80,7 @@ export function updateNote(s: DesktopUpdateState): string {
     case 'downloading':
       return `正在下载 v${s.version} · ${s.percent}%`;
     case 'ready':
-      return `v${s.version} 已下好，下次打开天琴时自动换上`;
+      return `v${s.version} 已下好，下次打开 Lyrae 时自动换上`;
     case 'manual':
       return `v${s.version} 已发布`;
     case 'error':
@@ -113,6 +113,6 @@ export function takeUpdateNotice(s: DesktopUpdateState | null): string | null {
     /* 存不进去最多下次再提示一次 */
   }
   return s.status === 'ready'
-    ? `新版本 v${s.version} 已下好，下次打开天琴时自动换上`
-    : `天琴 v${s.version} 发布了，可以在 设置 › 外观 里下载`;
+    ? `新版本 v${s.version} 已下好，下次打开 Lyrae 时自动换上`
+    : `Lyrae v${s.version} 发布了，可以在 设置 › 外观 里下载`;
 }

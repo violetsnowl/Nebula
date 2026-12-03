@@ -90,7 +90,7 @@ const nativeFiles = (dir) => {
     const title = await page.title();
     const winTitle = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()));
     const bodyLen = await page.evaluate(() => document.body.innerText.length + document.querySelectorAll('canvas,img,button').length);
-    rec('窗口标题「天琴」', title === '天琴' && winTitle.includes('天琴'), { title, winTitle });
+    rec('窗口标题「Lyrae」', title === 'Lyrae' && winTitle.includes('Lyrae'), { title, winTitle });
     rec('主界面渲染', bodyLen > 20, { bodyLen });
     const ud2 = await app.evaluate(({ app }) => app.getPath('userData'));
     const wantUd = expectUserData || ud;
@@ -112,10 +112,10 @@ const nativeFiles = (dir) => {
       if (look) { look.click(); await wait(800); }
       return log;
     });
-    // 设置 › 外观：版本号在「更新」分组的那一行（名称「天琴 v<版本>」），页脚只剩一句说明
-    const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '更新')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '更新').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
+    // 设置 › 外观：版本号在「检查更新」分组的那一行（名称「Lyrae v<版本>」），页脚只剩一句说明
+    const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
     const foot = await page.evaluate(() => document.querySelector('.rp-foot')?.innerText || '');
-    rec('外观页「更新」分组显示「天琴 v<版本>」', aboutRow === '天琴 v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
+    rec('外观页「检查更新」分组显示「Lyrae v<版本>」', aboutRow === 'Lyrae v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
 
     // 3) 网易云：二维码 + 不登录搜索
     const qr = await page.evaluate(() => window.nebulaAPI.loginQrFor('netease'));
@@ -152,7 +152,7 @@ const nativeFiles = (dir) => {
       let stubError = '';
       try {
         process.mainModule.require('@neteasecloudmusicapienhanced/unblockmusic-utils').matchID(1);
-      } catch (e) { stubError = String(e.message); stubThrows = /天琴不支持解灰/.test(stubError); }
+      } catch (e) { stubError = String(e.message); stubThrows = /Lyrae 不支持解灰/.test(stubError); }
       return { blocked, stubThrows, stubError };
     });
     rec('解灰闸生效、解灰引擎是禁用桩', gate.blocked === true && gate.stubThrows === true, gate);

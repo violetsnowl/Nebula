@@ -176,7 +176,7 @@ function createSpotifyOAuth(cookies) {
           const code = url.searchParams.get('code');
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           if (!code || exchanging) {
-            res.end(page(code ? '正在完成 Spotify 登录，请稍候…' : '授权未完成，请回到天琴重试。'));
+            res.end(page(code ? '正在完成 Spotify 登录，请稍候…' : '授权未完成，请回到 Lyrae 重试。'));
             if (!code) finish(false);
             return;
           }
@@ -197,16 +197,16 @@ function createSpotifyOAuth(cookies) {
             const tok = await tokenRes.json();
             if (tok.access_token) {
               cookies.set('spotify', tok.access_token, tok.refresh_token ?? '', 'Spotify');
-              res.end(page('Spotify 已授权，可以回到天琴了。'));
+              res.end(page('Spotify 已授权，可以回到 Lyrae 了。'));
               finish(true);
             } else {
               console.warn('[Spotify] 换取令牌失败：', tok.error || tokenRes.status);
-              res.end(page('授权未完成，请回到天琴重试。'));
+              res.end(page('授权未完成，请回到 Lyrae 重试。'));
               finish(false);
             }
           } catch (err) {
             console.warn('[Spotify] 换取令牌请求失败：', err instanceof Error ? err.message : '');
-            res.end(page('授权未完成，请回到天琴重试。'));
+            res.end(page('授权未完成，请回到 Lyrae 重试。'));
             finish(false);
           }
         });

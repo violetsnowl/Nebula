@@ -6,6 +6,22 @@
 
 ---
 
+## #393 — 2026-12-03 — 软件内对外名字统一为 Lyrae；设置里的「更新」分组改名「检查更新」
+
+- 起因：用户决定软件内所有对外名字不用中文名「天琴」，统一用 Lyrae；同时把 #392 新加的「更新」分组改叫「检查更新」。
+- 改动点：
+  - 窗口标题（`index.html`）：天琴 → Lyrae。
+  - 安装器（`build/electron-builder.config.cjs`）：开始菜单 / 桌面快捷方式名 `shortcutName` 天琴 → Lyrae；卸载列表显示名 `uninstallDisplayName` 天琴 Lyrae → Lyrae。还没发过任何版本，现在改不会留下重复的快捷方式。
+  - 设置 › 外观：分组标题「更新」→「检查更新」；那一行的名称「天琴 v<版本>」→「Lyrae v<版本>」。
+  - 更新提示（`src/lib/updater.ts`）：「下次打开 Lyrae 时自动换上」「Lyrae v<版本> 发布了，可以在 设置 › 外观 里下载」。
+  - Spotify 授权回调页（`electron/main.cjs`）：「回到 Lyrae」。
+  - 解灰禁用桩的报错文字（`scripts/package-app.mjs`）：「Lyrae 不支持解灰」。
+  - `scripts/package-smoke.cjs`：断言随之改为 Lyrae 和「检查更新」。
+- 不改：内部代号 Nebula、代码注释里的历史叫法、设计文档和变更记录里的旧条目。README 和对外文档的叫法留到发布第 2 步统一处理。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron` 全绿。安装包没有重打，安装后冒烟留到下一次打包时跑。
+
+---
+
 ## #392 — 2026-12-03 — 发布第 1 步 B：应用内整包更新（本机模拟服务器验通 0.9.0 → 0.9.1）
 
 - 目标：桌面端能自己发现新版、下好、装上。真实更新地址 `https://update.lyrae.top` 还没上线（第 1 步 C），本步只在本机用模拟服务器验通。

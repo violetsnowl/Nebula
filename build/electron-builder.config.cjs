@@ -1,5 +1,5 @@
 /**
- * electron-builder 配置（天琴 / Lyrae）。由 scripts/package-app.mjs 调用，工作目录是暂存目录。
+ * electron-builder 配置（Lyrae）。由 scripts/package-app.mjs 调用，工作目录是暂存目录。
  *
  * 用 .cjs 而不是 .yml 的原因：几个值只能在打包时才知道——electronVersion（暂存目录里没有 electron 包，
  * 不显式给就会报 Cannot compute electron version）、输出目录（仓库外的同级目录）、以及「只在本机打 Windows」
@@ -49,8 +49,8 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
       perMachine: false, // 装进 %LOCALAPPDATA%\Programs\Lyrae
       // 必须显式写出：设成 true 会在卸载时删掉用户的真实资料（%APPDATA%\Lyrae）
       deleteAppDataOnUninstall: false,
-      shortcutName: '天琴',
-      uninstallDisplayName: '天琴 Lyrae',
+      shortcutName: 'Lyrae',
+      uninstallDisplayName: 'Lyrae',
       createDesktopShortcut: true,
       createStartMenuShortcut: true,
     },

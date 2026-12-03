@@ -1,5 +1,5 @@
 /**
- * 打包脚本（天琴 / Lyrae）：`node scripts/package-app.mjs --win | --mac | --linux`
+ * 打包脚本（Lyrae）：`node scripts/package-app.mjs --win | --mac | --linux`
  * 一般经 `pnpm package:win` 调用（先 build:desktop 出 dist/ 和 dist-main/）。
  * 测试包（本机验收整包更新用）：加 `--version <x.y.z> --test-user-data-dir <绝对路径>`，产物在 lyrae-dist/test-builds/<版本>/，
  * 细节见 scripts/package-args.mjs。
@@ -57,7 +57,7 @@ const UNBLOCK_STUB_PKG =
     {
       name: '@neteasecloudmusicapienhanced/unblockmusic-utils',
       version: '0.0.0-lyrae-disabled',
-      description: '天琴的禁用桩：不支持「解灰」，调用即抛错。',
+      description: 'Lyrae 的禁用桩：不支持「解灰」，调用即抛错。',
       main: 'index.js',
       private: true,
     },
@@ -65,10 +65,10 @@ const UNBLOCK_STUB_PKG =
     2,
   ) + '\n';
 const UNBLOCK_STUB_INDEX = `'use strict';
-// 天琴的禁用桩：不支持「解灰」（用别的音源替换网易云无法播放的链接，绕过付费权限）。
+// Lyrae 的禁用桩：不支持「解灰」（用别的音源替换网易云无法播放的链接，绕过付费权限）。
 // 网易云接口库只用到 matchID；调用一律抛错。
 function matchID() {
-  throw new Error('天琴不支持解灰：该功能已被移除');
+  throw new Error('Lyrae 不支持解灰：该功能已被移除');
 }
 module.exports = { matchID };
 `;
@@ -147,7 +147,7 @@ function assertCleanDeps(appDir) {
   } catch {
     /* 不存在也算不是桩 */
   }
-  if (!ok) problems.push('unblockmusic-utils 不是天琴的禁用桩');
+  if (!ok) problems.push('unblockmusic-utils 不是Lyrae 的禁用桩');
   if (problems.length) throw new Error('安装包依赖硬检查未通过：\n  ' + problems.join('\n  '));
 }
 
