@@ -315,5 +315,22 @@ await test('歌名「歌手1、歌手2 - 歌名」：左边全是这首的歌手
  assert.equal(f('编的甲、路人 - 编的歌','编的甲 / 编的乙'),'编的甲、路人 - 编的歌','左边有一位不是这首的歌手也不动');
  assert.equal(f('编的甲编的歌','编的甲'),'编的歌','老规则：歌手直接连着歌名');
 });
+await test('取链手机路由：vip 参数按账号真实会员状态传，不再有 token 就报 vip=1（#387）',async()=>{
+ const run=async isVip=>{
+  let mobileVip=null;
+  const http={requestJson:async url=>{
+   if(url.includes('/recharge/roleinfo'))return {data:{is_vip:isVip?1:0,is_svip:0}};
+   if(url.includes('getSongInfo.php')){mobileVip=new URL(url).searchParams.get('vip');return {url:'http://fixture/m.mp3',bitRate:128};}
+   return null;
+  }};
+  const r=await new KugouAdapter(http,newStore(WEB_COOKIE)).fetchSongUrl('ABCDEF0123456789ABCDEF0123456789');
+  return {mobileVip,url:r?.url};
+ };
+ const free=await run(false);
+ assert.equal(free.mobileVip,'65530','非会员账号不得报 vip=1');
+ const vip=await run(true);
+ assert.equal(vip.mobileVip,'1','会员账号照常报 vip=1');
+ assert.ok(vip.url?.endsWith('//fixture/m.mp3'),'会员账号能拿到手机路由的地址');
+});
 fs.rmSync(tmp,{recursive:true,force:true});
 console.log(`酷狗登录回归全部通过：${passed} 项`);

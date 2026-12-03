@@ -76,7 +76,7 @@ await test('取链：请求 320k 但只有 128k 可放时自动降档（#229）'
      ? {code:200,msg:'success',url:'https://kw-er.kuwo.cn/sig/ts/resource/30106/trackmedia/real.mp3'}
      : {code:200,url:'https://kw-bj.kuwo.cn/s/t/nf/resource/n1/69/32/588957081.mp3'};},
   requestRaw:async()=>({ok:true,status:206,headers:new Headers({'content-range':'bytes 0-0/3830799'}),text:''})};
- const a=new KuwoAdapter(http,newStore());
+ const a=new KuwoAdapter(http,newStore(LOGGED));
  const r=await a.fetchSongUrl('6304356',undefined,'320',{durationSec:239});
  assert.deepEqual(r,{url:'https://kw-er.kuwo.cn/sig/ts/resource/30106/trackmedia/real.mp3',quality:'128'});
  assert.deepEqual(calls,['320kmp3','128kmp3'],'先试 320k，拿到提示音再退 128k');
@@ -87,7 +87,7 @@ await test('取链：请求 flac 且确实拿到无损时不降档',async()=>{
    ? {code:200,url:'https://kw-er.kuwo.cn/sig/ts/nf/resource/n1/1/9/flac.flac'}
    : {code:200,url:'https://kw-er.kuwo.cn/sig/ts/resource/x/128.mp3'},
   requestRaw:async()=>({ok:true,status:206,headers:new Headers({'content-range':'bytes 0-0/26000000'}),text:''})};
- const a=new KuwoAdapter(http,newStore());
+ const a=new KuwoAdapter(http,newStore(LOGGED));
  const r=await a.fetchSongUrl('6304356',undefined,'flac',{durationSec:239});
  assert.equal(r?.quality,'flac','flac 可用就必须用 flac，不能无脑退回 128');
 });
@@ -98,15 +98,22 @@ await test('取链：高档位全部失败时逐档退到 128k，而不是直接
      ? {code:200,url:'https://kw-er.kuwo.cn/sig/ts/resource/x/128.mp3'}
      : {code:200,url:''};},
   requestRaw:async()=>({ok:true,status:206,headers:new Headers({'content-range':'bytes 0-0/3400000'}),text:''})};
- const a=new KuwoAdapter(http,newStore());
+ const a=new KuwoAdapter(http,newStore(LOGGED));
  const r=await a.fetchSongUrl('6304356',undefined,'flac',{durationSec:239});
  assert.equal(r?.quality,'128');
  assert.deepEqual(tried,['2000kflac','320kmp3','128kmp3'],'按 flac → 320k → 128k 顺序降');
 });
+await test('取链：未登录一律不取链，也不发任何请求（#387）',async()=>{
+ let calls=0;
+ const a=new KuwoAdapter({requestJson:async()=>{calls++;return {code:200,url:'https://kw-er.kuwo.cn/sig/ts/resource/x/128.mp3'};},
+  requestRaw:async()=>({ok:true,status:206,headers:new Headers({'content-range':'bytes 0-0/3400000'}),text:''})},newStore());
+ assert.equal(await a.fetchSongUrl('6304356',undefined,'128',{durationSec:239}),null);
+ assert.equal(calls,0,'匿名不得调用取链接口');
+});
 await test('取链：失败一律返回 null（接口拒绝 / 提示音 / 时长不符 / 异常 / 非法 rid）',async()=>{
  const ok='https://kw-bj.kuwo.cn/sig/ts/nf/resource/n1/1/2/12345.mp3';
  const mk=(json,range)=>new KuwoAdapter({requestJson:async()=>{if(json instanceof Error)throw json;return json;},
-  requestRaw:async()=>{if(range instanceof Error)throw range;return {ok:true,status:206,headers:new Headers(range?{'content-range':range}:{}),text:''};}},newStore());
+  requestRaw:async()=>{if(range instanceof Error)throw range;return {ok:true,status:206,headers:new Headers(range?{'content-range':range}:{}),text:''};}},newStore(LOGGED));
  assert.equal(await mk({code:-1,msg:'refuse request!',url:''}).fetchSongUrl('1'),null);
  assert.equal(await mk({code:200,url:''}).fetchSongUrl('1'),null);
  assert.equal(await mk({code:200,url:'https://kw-bj.kuwo.cn/s/t/nf/resource/n1/69/32/588957081.mp3'}).fetchSongUrl('1'),null);

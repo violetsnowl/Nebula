@@ -195,6 +195,9 @@ export class KuwoAdapter implements PlatformAdapter {
   async fetchSongUrl(songId: string, _albumId?: string, quality?: string, extra?: Record<string, unknown>): Promise<SongUrl | null> {
     const rid = String(songId || '').trim();
     if (!/^\d+$/.test(rid)) return null;
+    // 未登录不取链（#387）：匿名请求取链接口不经过任何账号权益，可能拿到会员曲整曲。
+    // 放在适配器入口，本平台直取、自动兜底、预合并来源、手动切换四条路径都走这里。
+    if (!parseKuwoSession(this.cookies.getHeader('kuwo'))) return null;
     const durationSec = Number(extra?.durationSec) || 0;
     // 请求档位不在已知集合里时从 128 起（保守）
     const startAt = LEVEL_ORDER.indexOf((quality ?? '128') as (typeof LEVEL_ORDER)[number]);

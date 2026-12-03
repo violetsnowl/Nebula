@@ -344,7 +344,7 @@ export class SongResolver {
       if (p === track.platform || typeof adapter?.fetchSongUrl !== 'function') continue;
       if (adapter.getAuthStatus?.() === 'expired') continue;
       // 波点游客无整曲权限，仅登录后列出
-      if (p === 'bodian' && (tierBy.get(p) ?? 'guest') === 'guest') continue;
+      if ((p === 'bodian' || p === 'kuwo') && (tierBy.get(p) ?? 'guest') === 'guest') continue;
       // 汽水仅在已完成有效车机授权时加入手动切换候选，且从车机凭据读取会员标注
       if (p === 'qishui') {
         if (!adapter.canPlayDirect?.()) continue;

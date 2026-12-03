@@ -824,7 +824,8 @@ export class KugouAdapter implements PlatformAdapter {
       // 不让失效的旧 mobile 路由挡住 web/H5；每路都继承父预算。
       const routes: Array<() => Promise<SongUrl | null>> = [
         () => this.fetchH5(h, albumId, quality, userid, token, mid, dfid, cookie),
-        () => this.fetchMobile(h, albumId, userid, token),
+        // 手机路由的 vip 参数按账号真实会员状态传（#387）：以前有 token 就固定报 vip=1，等于冒充会员
+        () => (token ? this.probeVip() : Promise.resolve(null)).then(v => this.fetchMobile(h, albumId, userid, token, !!v?.isVip)),
         () => this.fetchWeb(h, albumId, mid, dfid, userid, token),
         () => this.fetchGateway(h, albumId, quality, userid, token, mid, dfid),
       ];
@@ -892,9 +893,9 @@ export class KugouAdapter implements PlatformAdapter {
     return null;
   }
 
-  private async fetchMobile(hash: string, albumId: string | undefined, userid: string, token: string): Promise<SongUrl | null> {
+  private async fetchMobile(hash: string, albumId: string | undefined, userid: string, token: string, isVip: boolean): Promise<SongUrl | null> {
     const key = mobileKey(hash);
-    const qs = `cmd=playInfo&hash=${encodeURIComponent(hash)}&key=${key}${albumId ? '&album_id=' + encodeURIComponent(albumId) : ''}&pid=1&forceDown=0&vip=${token ? '1' : '65530'}${userid ? '&userid=' + userid : ''}${token ? '&token=' + token : ''}`;
+    const qs = `cmd=playInfo&hash=${encodeURIComponent(hash)}&key=${key}${albumId ? '&album_id=' + encodeURIComponent(albumId) : ''}&pid=1&forceDown=0&vip=${isVip ? '1' : '65530'}${userid ? '&userid=' + userid : ''}${token ? '&token=' + token : ''}`;
     const data = await this.http.requestJson<{
       url?: string;
       fileSize?: number;
