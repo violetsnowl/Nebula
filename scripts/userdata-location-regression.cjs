@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { resolveUserDataDir, LEGACY_DIR, CURRENT_DIR } = require('../electron/userDataLocation.cjs');
+const { resolveUserDataDir, LEGACY_DIR, CURRENT_DIR, MARKER } = require('../electron/userDataLocation.cjs');
 
 function sandbox() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'lyrae-userdata-'));
@@ -39,9 +39,10 @@ test('已经搬过：只有 Lyrae → 直接用，不动', () => {
   assert.equal(r.reason, 'current');
 });
 
-test('新旧都在 → 用 Lyrae，旧目录原样保留、不合并', () => {
+test('新旧都在且新目录带标记 → 用 Lyrae，旧目录原样保留、不合并', () => {
   const root = sandbox();
   fs.mkdirSync(path.join(root, CURRENT_DIR));
+  fs.writeFileSync(path.join(root, CURRENT_DIR, MARKER), 'x');
   fs.mkdirSync(path.join(root, LEGACY_DIR));
   fs.writeFileSync(path.join(root, LEGACY_DIR, 'keep'), '1');
   const logs = [];
@@ -64,6 +65,43 @@ test('搬迁失败（模拟旧版占用）→ 本次继续用旧目录，数据�
   } finally {
     fs.renameSync = real;
   }
+});
+
+test('#388 真实场景：Electron 先自动建了空的 Lyrae（无标记）→ 挪开它，把旧目录搬过来', () => {
+  const root = sandbox();
+  const old = path.join(root, LEGACY_DIR), next = path.join(root, CURRENT_DIR);
+  fs.mkdirSync(path.join(old, 'Partitions'), { recursive: true });
+  fs.writeFileSync(path.join(old, 'Local State'), 'old-state');
+  fs.mkdirSync(path.join(next, 'Local Storage'), { recursive: true });
+  fs.writeFileSync(path.join(next, 'Local State'), 'empty-state');
+  const r = resolveUserDataDir(root);
+  assert.equal(r.reason, 'migrated');
+  assert.equal(r.dir, next);
+  assert.equal(fs.readFileSync(path.join(next, 'Local State'), 'utf8'), 'old-state');
+  assert.ok(fs.existsSync(path.join(next, MARKER)), '搬完打标记');
+  assert.ok(r.setAside && fs.existsSync(path.join(r.setAside, 'Local State')), '空目录挪到一边，不删');
+  assert.ok(!fs.existsSync(old));
+  // 第二次启动：带标记，直接用，不再折腾
+  assert.equal(resolveUserDataDir(root).reason, 'current');
+});
+
+test('新目录挪不开（被占用）→ 本次用旧目录', () => {
+  const root = sandbox();
+  fs.mkdirSync(path.join(root, LEGACY_DIR));
+  fs.mkdirSync(path.join(root, CURRENT_DIR));
+  const real = fs.renameSync;
+  fs.renameSync = () => { const e = new Error('busy'); e.code = 'EBUSY'; throw e; };
+  try {
+    const r = resolveUserDataDir(root);
+    assert.equal(r.reason, 'rename-failed');
+    assert.equal(r.dir, path.join(root, LEGACY_DIR));
+  } finally { fs.renameSync = real; }
+});
+
+test('全新安装和搬迁成功都会打标记', () => {
+  const root = sandbox();
+  resolveUserDataDir(root);
+  assert.ok(fs.existsSync(path.join(root, CURRENT_DIR, MARKER)));
 });
 
 let failed = 0;
