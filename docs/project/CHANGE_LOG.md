@@ -6,6 +6,29 @@
 
 ---
 
+## #396 — 2026-12-03 — 原生化第 1 批 · Electron 安全熔断（E9），安装后冒烟改用 CDP
+
+- 起因：#394 清单 E9。打包出的 `Lyrae.exe` 默认能当 Node 解释器用（`ELECTRON_RUN_AS_NODE`）、认 `NODE_OPTIONS` 和 `--inspect`，是现成的任意脚本执行器，也更容易被杀软报毒。
+- 改动点：
+  - `build/electron-builder.config.cjs` 加 `electronFuses`：`runAsNode: false`、`enableNodeOptionsEnvironmentVariable: false`、`enableNodeCliInspectArguments: false`、`onlyLoadAppFromAsar: true`、`enableEmbeddedAsarIntegrityValidation: true`（Electron 43 在 Windows 上支持，打包、安装、启动都正常，没有关掉这一项）。`enableCookieEncryption` 不动（改它会让已有 Cookie 读不出来）；`grantFileProtocolExtraPrivileges` 也不动（界面就是 `file://` 加载）。
+  - `scripts/package-smoke.cjs` 改写：Playwright 的 `_electron.launch` 依赖 `--inspect`，熔断后连不上，改成脚本自己 `spawn` 安装后的 `Lyrae.exe`，加 `--remote-debugging-port=<随机空闲端口>`，用 `chromium.connectOverCDP` 连渲染层。原有检查项一个不少，换了办法的几项：
+    - 窗口标题：看页面 `<title>`（窗口标题就跟它走）；
+    - userData：读 `logs/main.log` 第一行 `[启动] … userData=`（#395 加的）；
+    - 汽水签名引擎页面：内嵌视图在 CDP 里是另一个页面目标，直接列页面地址；
+    - 单实例：数主窗口页面目标，第二个进程自己退出；
+    - kuromoji 罗马音、解灰闸 / 禁用桩：熔断后没法往主进程里塞脚本，新增 `scripts/package-smoke-asar.cjs`，由没打熔断的开发版 `electron.exe`（`ELECTRON_RUN_AS_NODE=1`）去读**安装目录里的** `resources/app.asar`（代码、依赖、字典都是安装后的真文件，只是运行壳不同）；
+    - 关窗口：用 `CloseMainWindow()` 给主窗口发 WM_CLOSE（和用户点 × 一样），不再从主进程里 `close()`。
+  - 新增检查：熔断状态静态读取（`@electron/fuses` 读安装后 exe）；正式包里真键盘 F5 / Ctrl+R / Ctrl+Shift+R 页面不重载、F12 / Ctrl+Shift+I 不开开发者工具（SendKeys，抢不到前台时这项跳过不算失败）；`logs/main.log` 已写出；`ELECTRON_RUN_AS_NODE=1` 运行安装后的 `Lyrae.exe` 不进 Node 模式（给它一段会写标记文件的 `-e` 脚本，没执行、进程还是正常应用，随后关掉）；带 `--inspect=9229` 启动，9229 没有监听（随后关掉）。
+- 验证：
+  - 测试包 0.9.5（`--test-user-data-dir` 指到 `lyrae-dist/test-profile-native1`）`/S` 静默安装，`pnpm qa:package` 全部通过（含上面全部新增项）。
+  - 对照：没打熔断的开发版 `electron.exe` 同样的 `ELECTRON_RUN_AS_NODE=1 -e` 会写出标记文件、`--inspect=9229` 会监听，说明检查方法本身有效。
+  - `pnpm build`、`pnpm qa` 全绿（本提交没动 `electron/`、`src/main`）。
+- 遗留与风险：
+  - 熔断是打包时写进 exe 的，开发版（`pnpm desktop`）不受影响，Playwright 的 `_electron` 回归脚本（`qa:electron` 等）照常用。
+  - 完整性校验失败时 Electron 会直接拒绝启动；只要不手动改 `app.asar` 就不会触发，应用内更新是整包替换，不受影响（#392 的更新链路这次没有重测，留到最终打包验收一并核对启动）。
+
+---
+
 ## #395 — 2026-12-03 — 原生化第 1 批 · 安全加固与日志（E4 / E5 / E6 / E7 / E8 / E10 / E11）
 
 - 起因：#394 清单里不涉及新视觉的工程项。这一提交做安全加固和日志，不加任何可见元素。

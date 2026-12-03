@@ -27,7 +27,7 @@
 | E6 | 拖文件进窗口 | 拦住，不让主窗口被导航走（现在会白屏）。拖入音频后要不要直接导入本地音乐，另议。 | #395 |
 | E7 | 外链白名单 | 「打开外部链接」和 `window.open` 只放行 `http` / `https` / `mailto`。现在几乎什么协议都放行，包括 `file:`。 | #395 |
 | E8 | 开发用开关 | 正式版忽略 `VITE_DEV_SERVER_URL` 等开发用环境变量。现在设了它就能让主窗口加载外部网页，而且那个网页带着我们的内部接口。逐个审计 `process.env` 开关。 | #395 |
-| E9 | Electron 安全熔断 | 关掉 RunAsNode、`NODE_OPTIONS`、`--inspect` 命令行调试；只从 asar 加载。同时降低杀软误报。代价：`scripts/package-smoke.cjs` 要改用 Chromium 远程调试口连接。 | 待做 |
+| E9 | Electron 安全熔断 | 关掉 RunAsNode、`NODE_OPTIONS`、`--inspect` 命令行调试；只从 asar 加载。同时降低杀软误报。代价：`scripts/package-smoke.cjs` 要改用 Chromium 远程调试口连接。 | #396 |
 | E10 | 日志文件 | 主进程日志写到资料目录 `logs/`，按大小轮转。用户报问题时能交日志。 | #395 |
 | E11 | 渲染进程崩溃 | 监听 `render-process-gone`，自动重载一次并记日志，不再白屏卡死。 | #395 |
 | E12 | 更新文案配合关窗 | 点 × 不再退出，所以「下次打开 Lyrae 时自动换上」改成「退出 Lyrae 后自动换上」。托盘菜单「退出」才是真正退出，并触发安装。 | 待做 |

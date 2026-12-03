@@ -33,6 +33,20 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
     // 网易云接口库是否需要 unpack 以实测为准（它运行时 require 自己的 module/*.js，asar 支持）。
     asarUnpack: ['node_modules/kuromoji/dict/**'],
 
+    // Electron 安全熔断（E9，打包时写进 Lyrae.exe 本体，之后改不了）：
+    // - 不能把 Lyrae.exe 当成 Node 解释器用（ELECTRON_RUN_AS_NODE）——不然它就是一个带签名外观的任意脚本执行器；
+    // - 不认 NODE_OPTIONS 环境变量、不认 --inspect 一类命令行调试开关；
+    // - 只从 app.asar 加载应用代码，并校验 asar 没被改过（Windows 需要 Electron >= 30）。
+    // 代价：Playwright 的 _electron.launch 依赖 --inspect，连不上了；scripts/package-smoke.cjs 改用 --remote-debugging-port + CDP。
+    // 不动 enableCookieEncryption：改它会让已有的 Cookie 读不出来。grantFileProtocolExtraPrivileges 也不动：界面就是 file:// 加载的。
+    electronFuses: {
+      runAsNode: false,
+      enableNodeOptionsEnvironmentVariable: false,
+      enableNodeCliInspectArguments: false,
+      onlyLoadAppFromAsar: true,
+      enableEmbeddedAsarIntegrityValidation: true,
+    },
+
     // 应用内更新的地址（写进 resources/app-update.yml，electron-updater 运行时读它）。
     // 打包脚本调 electron-builder 时用 publish: 'never'：只生成 app-update.yml / latest.yml，不上传；发布是 CI 的事。
     // electron/updater.cjs 的 DEFAULT_FEED（Mac 读 latest.json 用）必须与这里一致，回归脚本会核对。
