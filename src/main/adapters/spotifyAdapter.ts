@@ -62,6 +62,7 @@ function mapSpotifyTrack(raw: Record<string, any> | undefined | null): Track | n
  * 查询名和哈希来自实测记录；Spotify 改版换掉某个查询时会返回错误，届时按日志更新哈希。
  */
 const PATHFINDER = 'https://api-partner.spotify.com/pathfinder/v2/query';
+const SPCLIENT = 'https://spclient.wg.spotify.com';
 const QUERY_HASH = {
   profileAttributes: '53bcb064f6cd18c23f752bc324a791194d20df612d8e1239c735144ab0399ced',
   libraryV3: '390c78e5b951029bad359785e69b07b536a509c581cbcd0aded5e5067f187455',
@@ -190,6 +191,41 @@ export class SpotifyAdapter implements PlatformAdapter {
     });
     if (!res?.data?.browse) throw new Error(res?.errors?.[0]?.message || 'Spotify 没有返回「为你制作」页');
     return mapSpotifyMadeForYou(res);
+  }
+
+  /**
+   * 星流的种子：账号最近点赞的歌（pathfinder `fetchLibraryTracks`，与读「已点赞的歌曲」同一个查询），最新的在前。
+   * 未实测：作者环境不能动 Spotify 令牌。
+   */
+  async fetchLikedSeeds(limit = 50): Promise<Track[]> {
+    const res = await this.query<any>('fetchLibraryTracks', { offset: 0, limit });
+    const page = res?.data?.me?.library?.tracks;
+    if (!page) throw new Error(res?.errors?.[0]?.message || 'Spotify 没有返回点赞歌曲');
+    return (Array.isArray(page.items) ? page.items : [])
+      .map((row: any) => mapPathfinderTrack(row?.track?.data, row?.track?._uri))
+      .filter((track: Track | null): track is Track => !!track);
+  }
+
+  /**
+   * 一首歌的电台（Folia 同款：spclient `inspiredby-mix/v2/seed_to_playlist` 给出 Spotify 为这首歌维护的电台歌单，再按普通歌单读曲目，约 50 首，含种子本身）。
+   * 没有电台（404 / 没给歌单）返回 []。未实测：用的是 Nebula 现有的授权令牌，权限范围比 Folia 窄，若被拒会表现为请求失败。
+   */
+  async fetchRadioTracks(trackId: string): Promise<Track[]> {
+    if (!/^[0-9A-Za-z]{22}$/.test(trackId)) return [];
+    let answer: { mediaItems?: Array<{ uri?: string }> };
+    try {
+      answer = await this.authedRequest(`${SPCLIENT}/inspiredby-mix/v2/seed_to_playlist/spotify:track:${trackId}?response-format=json`);
+    } catch (err) {
+      if (err instanceof Error && /HTTP 404/.test(err.message)) return [];
+      throw err;
+    }
+    const uri = answer?.mediaItems?.[0]?.uri;
+    const playlist = typeof uri === 'string' && uri.startsWith('spotify:playlist:') ? spotifyIdFromUri(uri, 'playlist') : '';
+    if (!playlist) return [];
+    const res = await this.query<any>('fetchPlaylist', { uri: `spotify:playlist:${playlist}`, offset: 0, limit: 100, enableWatchFeedEntrypoint: false });
+    if (!res?.data?.playlistV2?.content) throw new Error(res?.errors?.[0]?.message || 'Spotify 没有返回电台歌单内容');
+    const rows: any[] = res.data.playlistV2.content.items ?? [];
+    return rows.map((row) => mapPathfinderTrack(row?.itemV2?.data)).filter((track): track is Track => !!track);
   }
 
   private async fetchPlaylistViaQuery(playlistId: string): Promise<Playlist> {

@@ -20,12 +20,12 @@
 |---|---|---|
 | 网易云 | 日推和个性歌单摘要保持接入；对照 Folia 补首页货架歌单（`homepage_block_page`，2 页，实测 24 张）与听歌排行（`user_record`，本周 / 全部各 100 首）。风格日推（`/api/homepage/category/daily/song/list`）要 xeapi 通道，本库 4.40.0 没有，不接。 | 私人 FM 保持接入。 |
 | QQ | 当日动态歌单和雷达保持接入；对照 Folia 补歌单广场推荐（`PlaylistSquare/GetRecommendFeed`，实测 60 张）、听歌排行（`ListenReportSvr/GetRank`，周 100 首 / 去年年榜 10 首）与首页 feed「为你打造」货架里的第二张日更歌单「新发风向」（subtype 511，30 首；每日 30 首与 Folia 的 `aiDissInfo` dirid 202 是同一份）。 | 猜你喜欢保持接入。 |
-| 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。对照 Folia 补推荐卡（`youth/v1/song/single_card_recommend`，card 3006/3001/3004/3014/3101/3005，实测 5–6 张各 30 首，空卡跳过）与听歌排行（`listenservice.kugou.com/v2/get_list`，请求通，副本账号无收听记录，行字段未见真数据）。 | 不接：私人 FM 的 `play` 动作未证无副作用，不用于预取。 |
+| 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。对照 Folia 补推荐卡（`youth/v1/song/single_card_recommend`，card 3006/3001/3004/3014/3101/3005，实测 5–6 张各 30 首，空卡跳过）与听歌排行（`listenservice.kugou.com/v2/get_list`，请求通，副本账号无收听记录，行字段未见真数据）。 | 已接（#待编号）：私人 FM 只发默认取下一批 `action=play`，不带歌曲上报字段，不调反馈动作；副本每批 5 首、两批无重复；详见 §7.5。 |
 | 酷我 | 不接：旧公开精选 200 但无列表样本；Folia 没有酷我模组，无可对照来源。 | 不接：无续拉样本。 |
 | 波点 | 对照 Folia 补个性化专属歌单（`home/module?moduleId=1` + `home/aiPlaylistDetail`，4 张各 30 首）与最热歌单（`finds/playlist` 的 hot 组 8 张，平台精选）；桌面短批次不是日推仍成立。 | 已接入「波点推荐」；同请求可续拉，每批实测 6 首，未证私人化或固定批大小。 |
-| 汽水 | 不接：当前 PC 路径 404；Folia 的汽水推荐是电台场景卡（`radio`），不是歌单，无缺口。 | 不接：App 路径未验，PC 404 后未发更多请求。 |
-| Spotify | 对照 Folia 补「为你制作」页（pathfinder `browsePage`，页面 uri `spotify:page:0JQ5DAt0tbjZptfcdMSKl3`，Folia 2026-10-08 读到 9 个分区 138 张），取前 30 张摘要；**未实测**（按要求副本不带 Spotify 令牌），哈希可能被 Spotify 换掉，失败按暂不可用。公开 Web API 仍受限。 | 不接：Web API 推荐受限；未来可只用 Nebula 自有数据或用户手选种子，本期不做。 |
-| YouTube Music | 不接：电视端、借现有 OAuth 令牌的网页形状均 400；Folia 靠网页登录 cookie 读 `FEmusic_home`，需新增网页登录；本轮本机直连不到 YouTube，未复测。 | 不接：未实测 `next`；不能把文献游标当现成接口。 |
+| 汽水 | 不接：当前 PC 路径 404；Folia 的汽水推荐是电台场景卡（`radio`），不是歌单，无缺口。 | 已接（#待编号）：车机协议 `/feed/song-tab/`（Folia 同款），每批 20 首、两批无重复；详见 §7.5。 |
+| Spotify | 对照 Folia 补「为你制作」页（pathfinder `browsePage`，页面 uri `spotify:page:0JQ5DAt0tbjZptfcdMSKl3`，Folia 2026-10-08 读到 9 个分区 138 张），取前 30 张摘要；**未实测**（按要求副本不带 Spotify 令牌），哈希可能被 Spotify 换掉，失败按暂不可用。公开 Web API 仍受限。 | 已接（#待编号，未实测）：喜欢的歌当种子拼单曲电台（Folia 同款），不走受限的 Web API 推荐；详见 §7.5。 |
+| YouTube Music | 不接：电视端、借现有 OAuth 令牌的网页形状均 400；Folia 靠网页登录 cookie 读 `FEmusic_home`，需新增网页登录；本轮本机直连不到 YouTube，未复测。 | 已接（#待编号）：「赞过的视频」当种子 + 网页端访客 `next` 单曲电台，实测电台 50 首；无新增登录方式；详见 §7.5。 |
 | Apple Music | 已接入私人 Mix：19 个组有关系，副本取到 5 张私人 Mix；抽一张 25 首，均有 ISRC。Folia 只有实时电台，无缺口。 | 不接：电台引用不是待播曲目。 |
 
 **证据口径：**「实测」只指本次真实账号资料副本的读取或字段映射，不包括是否能出声、是否能换源、歌词质量、跨日刷新或反馈写入。第三方项目的历史结果单独标「资料」；未知不等于下线。日推首数是本账号样本，不是固定契约。
@@ -102,7 +102,7 @@
 |---|---|---|
 | `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 启动时由 `useRecommendationGate` 自动开启（#375 起，无 UI 开关）。 |
 | `recommendConstellation` | `netease-daily`、`netease-playlists`、`netease-home`、`netease-rank`、`qq-daily`、`qq-foryou`、`qq-radar`、`qq-playlists`、`qq-rank`、`kugou-daily`、`kugou-cards`、`kugou-rank`、`bodian-discover`、`bodian-featured`、`spotify-made`、`applemusic-mixes` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(snapshot.platform,id)`；`kind:'trackLists'`（排行榜、酷狗推荐卡，没有可再打开的歌单 id）带 `lists:[{id,name,cover,tracks}]`，每个 list 按 `tracks` 条目打开，不再请求。刷新只更新卡，不替换正在播放的队列。 |
-| `recommendFlowOpen` | `netease-fm` / `qq-radio` / `bodian-recommend` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录复用活动会话，换来源结束旧会话；单来源，不混流。波点入口只叫「波点推荐」。 |
+| `recommendFlowOpen` | `netease-fm` / `qq-radio` / `bodian-recommend` / `qishui-fm` / `kugou-fm` / `spotify-radio` / `ytmusic-radio` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同账号复用活动会话（账号看 `flowAccountKey`，令牌轮换 / 票据续期不换账号），换来源结束旧会话；单来源，不混流。波点入口只叫「波点推荐」。汽水的登录记录是车机授权（`qishui-car`），酷狗要手机扫码票据，不够用按 `notLoggedIn`，不请求上游。 |
 | `recommendFlowPeek` / `recommendFlowFill` | `id` → `FlowState` 或 `null` | `Peek` 读状态不发请求；`Fill` 在 ≤3 首且退避到期时尝试补一批。非强刷；按 `retryAt` 等待，不做逐帧轮询。 |
 | `recommendFlowTake` | `id` → `{track,state}` 或 `null` | 取下一首；缺货时 `track:null`，已关闭时整个结果为 `null`。返回的候选通过现有 `resolveSong` 和播放/歌词链路处理；不为候选预取播放地址。 |
 | `recommendFlowPlayed` / `recommendFlowFeedback` | `id,trackId` / `id,trackId,action` → `boolean` | 只认 `Take` 返回的统一 `track.id`；确认播放开始才 `Played`。`action` 是 `like/dislike/skip`，只本地记录，未实现远端写回。 |
@@ -144,7 +144,7 @@
 
 - 主动进入星流或切换来源时开始第一首，不预取下一首音源。滚轮下/`↓`/下一首向前，上/`↑`/上一首回游；自然结束只走一格。滚量归一化过阈值，110ms 合并到最终目标，只为落点取链；过时答复不能抢播。滚轮限专用舞台，不截获输入框、全局弹层和歌词/Dock 滚动；保留显式按钮及无障碍当前曲播报。
 - ~~`L`、双击当前封面或同义按钮「留下」；今夜星座可撤销、查看与保存成 Nebula 本地歌单，成功才回显，不上传或写平台反馈。切源不清未保存草稿。~~（#369 整体移除，不做播放器内收藏 / 自建曲库。）
-- 底部播放条上方显示「星流 · 网易云私人 FM / QQ 猜你喜欢 / 波点推荐」之一。切换、退出、关闭开关时关闭旧会话并丢弃迟到答复。
+- 底部播放条上方显示「星流 · 网易云私人 FM / QQ 猜你喜欢 / 波点推荐 / 汽水私人 FM / 酷狗猜你喜欢 / Spotify 歌曲电台 / YouTube Music 歌曲电台」之一。切换、退出、关闭开关时关闭旧会话并丢弃迟到答复。
 
 | 状态 | 星团 | 星流 |
 |---|---|---|
@@ -198,4 +198,13 @@
   - **不接**：网易云风格日推（需升级 NCM 到 4.41 的 xeapi 通道）、QQ 首页 feed 里每次都变的 500/10014/0 私荐卡、各平台公开榜单、YouTube Music（需网页登录 cookie）。
   - **实测数（用户资料副本，2026-12-02）**：QQ 歌单广场 60、听歌排行周 100 / 年榜 10、新发风向 1×30；网易云首页货架 24、听歌排行 100+100；酷狗推荐卡 5–6 张各 30；酷狗排行请求通但账号无记录；波点 Discover 4 张各 30、最热 8 张。Spotify 未实测。
   - **用户验收与拍板（2026-12-02，#379）**：Spotify「为你制作」全部出现、酷狗推荐卡可播放，其余来源验收通过。定：各平台推荐歌单**不截断**；QQ「新发风向」留；波点最热歌单留；Spotify 不登出换号时旧快照最长留到次日 06:00，接受。酷我、汽水仍是 0 张系统歌单（Folia 也没有：它没有酷我模组，汽水的「推荐」是车机电台场景卡，属于无界）。
-  - **无界星流的后续空间（Folia 对照，未排期）**：Folia 的私人 FM 覆盖网易云（另有约 30 个心情 / 场景 / 曲风模式）、QQ、酷狗（`personal_fm`，我们 #338 因 `play` 动作未证无副作用没接）、波点、汽水（车机协议 `feed` 队列 `fm`，带熟悉 / 探索 / 场景模式，我们已有车机授权）、Spotify（用「喜欢的歌」做种子拼单曲电台）、YouTube Music（单曲电台）。另有酷狗「历史日推」可作有界来源。
+  - **无界星流的后续空间（Folia 对照；汽水 / 酷狗 / Spotify / YouTube Music 四家的默认流已接，见下条；各家模式与场景选择器仍未做）**：Folia 的私人 FM 覆盖网易云（另有约 30 个心情 / 场景 / 曲风模式）、QQ、酷狗（`personal_fm`，我们 #338 因 `play` 动作未证无副作用没接）、波点、汽水（车机协议 `feed` 队列 `fm`，带熟悉 / 探索 / 场景模式，我们已有车机授权）、Spotify（用「喜欢的歌」做种子拼单曲电台）、YouTube Music（单曲电台）。另有酷狗「历史日推」可作有界来源。
+- #（待编号）（2026-12-02 星流接入更多平台，对照 Folia）：
+  - **来源**：新增 `qishui-fm`（汽水私人 FM）、`kugou-fm`（酷狗猜你喜欢）、`spotify-radio`（Spotify 歌曲电台）、`ytmusic-radio`（YouTube Music 歌曲电台）。每个平台只接一个默认流，不做「模式 / 场景」选择（需先出弹层交互样张）。Folia（chthollyphile/folia-major，AGPL-3.0）只借接口地址、参数与返回形状，代码自写；它依赖的 qishui-music-api / KuGouMusicApi 是 MIT，同样只读路径与参数。
+  - **汽水**：车机协议 `/feed/song-tab/`（请求体 `played_media: []`，不带场景 / 偏好），走公共读取（客户端令牌 + 账号 user_id），不用签名票据，所以票据过期的车机授权也读得到；登录记录是 `qishui-car`，不是 PC 扫码登录。一次请求 20 首（`count` 可调），会话每次补货交 8 首、余下的留在提供者里。
+  - **酷狗**：`/v2/personal_recommend`（`x-router: persnfm.service.kugou.com`，签名同日推的手机端协议，签名覆盖整个请求体）。该接口读写混用（`action` 可取 play / login / garbage / click_red / black_singer / download 等），只发取下一批的 `action=play`，请求体不带 hash / songid / playtime / cur_mark / is_overplay，因此没有「正在播哪首、播多久、喜不喜欢」的上报；这是形态上的保证，服务端是否记录一次「取批」无法从外部证明，我们的黑盒证据只是调用前后听歌排行都为空。需手机扫码票据。
+  - **Spotify**：喜欢的歌当种子，每次随机取一首读它的电台（Folia 同款：spclient `inspiredby-mix/v2/seed_to_playlist` → 歌单 uri → pathfinder 读曲目），一首歌本次只交一次、种子本身不交，电台与种子用完后重读一次喜欢的歌；没有种子就交空，不编造。**未实测**（副本不带 Spotify 令牌）：我们的授权令牌权限范围比 Folia 窄，spclient 若拒绝，表现为「暂不可用」并按冷却重试。
+  - **YouTube Music**：种子读「赞过的视频」第一页（电视端令牌，一次请求），电台走网页端 `next`（`RDAMVM` + videoId，`WEB_REMIX`，访客身份，不带令牌）。无新增登录方式；未用 continuation 续页（Folia 也是每个电台一页约 50 首、用完换种子）。
+  - **会话**：`FlowProvider` 新增可选 `reset`（新会话前清空提供者里的种子 / 读到一半的批次）与 `ready`（登录记录够不够用）；`flowCookieKey` 把汽水指向 `qishui-car`；Spotify / YouTube Music 令牌每小时轮换、汽水票据续期，账号键分别用常量 / 票据里的 userId，登录记录变化只要仍登录且账号没变就不关会话、不清历史。反馈仍只存本地，四家都没有任何远端写入。
+  - **前端**：来源玻璃弹层的「平台推荐流」多四项，沿用已登录优先排序与平台图标；汽水的「已登录」看车机授权状态（打开弹层时读一次），酷狗 / 汽水登录不够用时给专门提示。
+  - **实测（用户资料副本，2026-12-02，各端点 1–2 次，不取播放地址）**：汽水两批各 20 首、无重复，经会话每批交 8 首；酷狗每批 5 首、两批无重复；YouTube Music 种子 7 首、电台 50 首（含种子本身），经会话每批 8 首、两批无重复；Spotify 未实测。

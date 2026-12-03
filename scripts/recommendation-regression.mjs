@@ -244,7 +244,7 @@ try {
     const ids = [1, 2, 3, 4, 5, 6];
     return {status: 200, text: JSON.stringify({code: 200, data: {musicList: ids.map(id => ({id, name: '样本歌曲', artist: '样本歌手', duration: 202}))}})};
   });
-  const bodianFlow = new api.RecommendationFlow(dir('bodian'), bodianAccounts, api.createFlowProviders({}, bodianAdapter));
+  const bodianFlow = new api.RecommendationFlow(dir('bodian'), bodianAccounts, api.createFlowProviders({}, { bodian: bodianAdapter }));
   const bodianSession = (await bodianFlow.open('bodian-recommend')).state;
   assert.equal(bodianSession.queue.length, 6);
   for (let i = 1; i <= 6; i++) assert.equal((await bodianFlow.take(bodianSession.id)).track.sourceId, String(i));

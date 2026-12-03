@@ -1,4 +1,5 @@
 import { mapKugouMobileTrack, mapNeteaseTrack, mapQQTrack } from '../adapters/mappers';
+import { qishuiCoverUrl } from '../adapters/qishuiAdapter';
 import type { Track } from '../types';
 
 type Row = Record<string, any>;
@@ -76,4 +77,28 @@ export function mapKugouCardRecommendation(raw: Row): Track | null {
   if (!track) return null;
   return { ...track, extra: { ...track.extra, mixSongId: raw.mixsongid, albumAudioId: raw.album_audio_id,
     hqHash: text(info.hash_320), sqHash: text(info.hash_flac), privilege: number(info.privilege), ...isrcFrom(raw) } };
+}
+
+/**
+ * 汽水车机推荐流（`/feed/song-tab/`）的曲目：外层是 `entity.media.track_entity`，目录信息在 `base_info`（id、name、duration_ms）、
+ * `related_info`（artist_links、album_link）和 `display_info.cover_url`。64 位 id 一律当文字。只取目录字段，不碰 `player_info`。
+ * 没有 artist_links 时退回词曲作者名单（与 Folia 的汽水规范化一致）。
+ */
+export function mapQishuiRecommendation(raw: Row): Track | null {
+  const entity: Row = raw?.track_entity || raw?.entity?.media?.track_entity || raw?.entity?.track || raw?.track || raw;
+  const base: Row = entity?.base_info ?? {};
+  const id = String(base.id ?? entity?.id ?? '');
+  const title = text(base.name);
+  if (!/^\d+$/.test(id) || !title) return null;
+  const names = (rows: unknown) => (Array.isArray(rows) ? rows : []).map(row => text(row?.name)).filter(Boolean);
+  const artists = names(entity.related_info?.artist_links);
+  const credited = artists.length ? artists : names(base.song_maker_team?.composers);
+  const cover = qishuiCoverUrl(entity.display_info?.cover_url);
+  const milliseconds = number(base.duration_ms);
+  return {
+    id: `qishui:${id}`, title, artist: credited.join(' / ') || '未知歌手', artists: credited,
+    album: text(entity.related_info?.album_link?.name), cover: safeCover(cover),
+    ...(safeCover(cover) ? { coverInfo: { url: safeCover(cover), verified: false } } : {}),
+    duration: Math.round(milliseconds / 1000), platform: 'qishui', sourceId: id, originalUrl: '', fallbackUrl: '',
+  };
 }

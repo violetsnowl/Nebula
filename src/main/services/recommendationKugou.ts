@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
-import { kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
+import { KUGOU_MOBILE_APPID, KUGOU_MOBILE_CLIENTVER, kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouParamsKey, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
 import type { HttpClient } from '../http';
 import type { Track } from '../types';
 import type { ConstellationTrackList } from './recommendationSnapshots';
-import { mapKugouCardRecommendation } from './recommendationTracks';
+import { mapKugouCardRecommendation, mapKugouRecommendation } from './recommendationTracks';
 
 /**
  * 酷狗的推荐卡与听歌排行（Folia 首页同源；接口地址与参数参考 Folia 与 MIT 许可的 KuGouMusicApi，代码自写）。
@@ -104,4 +104,38 @@ export async function readKugouRanks(http: HttpClient, cookie: string): Promise<
     lists.push({ id: rank.id, name: rank.name, cover: tracks.find(track => track.cover)?.cover ?? '', tracks });
   }
   return lists;
+}
+
+/**
+ * 酷狗私人 FM（猜你喜欢，Folia 的 `getPersonalFm` 同源；参数参考 MIT 许可的 KuGouMusicApi `module/personal_fm.js`，代码自写）。
+ * 接口 `/v2/personal_recommend` 是读写混用的：`action` 可取 play / login / garbage（不喜欢）/ click_red（红心）/ black_singer / download 等。
+ * 这里只发 Folia 默认的取下一批形态：`action=play`，不带 hash / songid / playtime / cur_mark / is_overplay，
+ * 即没有任何「正在播哪首、播了多久、喜不喜欢」的上报，也不调用任何反馈动作。
+ */
+export async function readKugouPersonalFm(http: HttpClient, cookie: string): Promise<Track[]> {
+  const ticket = parseKugouTicket(cookie);
+  if (!ticket?.mobile) throw new Error('酷狗私人 FM 需要手机扫码登录');
+  const time = Date.now();
+  const body = {
+    appid: KUGOU_MOBILE_APPID, clienttime: time, mid: ticket.mid, action: 'play', recommend_source_locked: 0, song_pool_id: 0,
+    callerid: 0, m_type: 1, platform: 'ios', area_code: 1, remain_songcnt: 0, clientver: KUGOU_MOBILE_CLIENTVER,
+    is_overplay: 0, mode: 'normal', fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a', key: kugouParamsKey(time),
+    userid: ticket.userid, kguid: ticket.userid, token: ticket.token,
+  };
+  const params = kugouCommonParams(ticket);
+  const query = kugouSignedQuery(params, p => kugouMobileSign(p, JSON.stringify(body)));
+  const reply = await http.requestJson<Reply>(`https://gateway.kugou.com/v2/personal_recommend?${query}`, {
+    platform: 'kugou', method: 'POST', body, cookie: '', timeoutMs: 8000,
+    headers: { ...kugouMobileHeaders(ticket.mid, ticket.dfid || '-', params.clienttime), 'x-router': 'persnfm.service.kugou.com' },
+  });
+  if (!accepted(reply)) throw new Error('酷狗私人 FM 暂不可用');
+  // 歌曲行与日推同形状（filename / songname / author_name / hash_320…），走日推的映射。
+  const seen = new Set<string>();
+  return (Array.isArray(reply.data?.song_list) ? reply.data.song_list : []).flatMap((row: Record<string, any>) => {
+    // 私人 FM 的行没有 sizable_cover，封面在 trans_param.union_cover（带 {size} 占位）。
+    const track = mapKugouRecommendation({ ...row, sizable_cover: row?.sizable_cover || row?.trans_param?.union_cover });
+    if (!track || seen.has(track.id)) return [];
+    seen.add(track.id);
+    return [track];
+  });
 }

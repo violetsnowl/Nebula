@@ -321,6 +321,15 @@
 - **推荐快照里的「读一遍」是全有或全无**：多请求来源（酷狗 6 卡、网易云 2 页、QQ 两榜）有任何一次传输失败就整体算暂不可用，不缓存残缺的一份，因为快照在刷新周期内不会再读；某一项合法为空则跳过。
 - **本机 Node 直连不到 YouTube**（续期请求失败，要代理）；YouTube Music 的推荐复测只能在桌面应用里做。
 
+### 星流接入更多平台（对照 Folia，2026-12-02）
+
+- **汽水推荐流用公共读取，不需要有效票据**：`/feed/song-tab/` 只要客户端令牌 + 账号 `user_id`（`common_params`），副本里车机授权的 `expiresAt` 早已过期也照读；包（qishui-music-api）里的 `queue: 'fm' | 'explore'` 只是它本地给请求计数分桶的键，接口是同一个。`count` 可调（10 给 10，20 给 20）。曲目在 `entity.media.track_entity`（`base_info` / `related_info` / `display_info.cover_url`），`player_info` 不碰。汽水星流的登录记录是 `qishui-car`，PC 扫码登录（`qishui`）不代表能读。
+- **酷狗私人 FM 是读写混用的接口**：`/v2/personal_recommend` 的 `action` 默认 `play`，另有 `login`（首次拉取）、`garbage`、`click_red`、`black_singer`、`download` 等；Folia 的取批不带任何参数（只有默认 `play`）。请求体里的 `clienttime` 是毫秒、`key = md5(appid + 盐 + clientver + 毫秒时间)`，查询串里的 `clienttime` 是秒，签名要覆盖 JSON 请求体原文。歌曲行没有 `sizable_cover`，封面在 `trans_param.union_cover`（带 `{size}`）；行字段其余与日推同形，复用日推映射。`remain_songcnt` 大于 4 接口不返回歌，我们恒传 0。
+- **Spotify 电台的权限风险**：Folia 用 librespot 那一长串授权范围登录，我们的授权范围窄（只有歌单 / 资料库读取）；pathfinder 查询用窄令牌验证过可用，但 spclient 的 `inspiredby-mix/v2/seed_to_playlist` 没人验证过。被拒时星流表现为「暂不可用」，需重新授权才可能好——改授权范围是产品决定，没动。
+- **YouTube Music 电台是访客读取**：`next` 以 `WEB_REMIX` 访客身份读 `RDAMVM` + videoId 的队列，不带令牌；登录只用在种子上（电视端令牌读 `VLLL`「赞过的视频」第一页）。电视端读不了「赞过的音乐」`LM`，所以种子里会混进普通视频，超过 15 分钟的丢掉。`next` 的队列项是 `playlistPanelVideoRenderer`（可能包在 `playlistPanelVideoWrapperRenderer.primaryRenderer` 里），歌手 / 专辑看署名行里 run 的 `browseEndpoint…pageType`。本机 Node 对 YouTube 的直连时好时坏（早先记过连不上，2026-12-02 能通），测不通就当没测。
+- **令牌轮换 / 票据续期的来源不能拿登录记录当账号**：Spotify / YouTube Music 的访问令牌每小时换，汽水车机票据续期会换整串 JSON。`flowAccountKey` 对前两者用常量、对汽水用票据里的 `userId`，登录记录变化只要仍登录且账号没变，既不关会话也不清历史；登出才清。
+- **有状态来源要在新会话前清空**：种子、读到一半的电台、没交完的批次都在提供者闭包里，`FlowProvider.reset` 在开新会话时调用；读取开始后被重置的请求回来要丢弃（`createBufferedFeed` / `createSeedRadio` 里用代数判断）。单次 `pull` 最多交 8 首：会话队列上限 12、低于 3 首才补货，一次给太多会被丢掉且上游不会重发。
+
 ### Wallpaper Engine 实时场景（2026-11-29，#335–#337）
 
 - **WE 命令行不接受负坐标**：`-playInWindow` 时 `-x / -y` 给负数，窗口会被放到 (0, 0)。要放到屏幕外，只能等窗口出来后自己 `SetWindowPos`。完全移出屏幕可能被 WE 判为不可见而停渲染，所以只留 1 像素（#336）。

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useVisualAtmosphere } from '../../hooks/background/VisualAtmosphereContext';
 import {
   flowLabels,
+  flowLoginHints,
   flowSourcePlatform,
   type RecommendationFlowView,
   type StarflowChannel,
@@ -49,7 +50,7 @@ function statusLine(view: RecommendationFlowView, failed: boolean): string {
   }
   const { state, alert } = view;
   if (alert === 'opening' || state?.status === 'loading') return '正在接上星流…';
-  if (alert === 'login') return '请先在右侧账号面板登录此来源。';
+  if (alert === 'login') return (view.source && flowLoginHints[view.source]) || '请先在右侧账号面板登录此来源。';
   if (alert === 'unavailable') return '连接未完成，星流暂歇。';
   if (state?.queue.length === 0) {
     if (state.endReason === 'empty') return '这一路的推荐已听完。';
@@ -82,6 +83,7 @@ export function RecommendationStage({
   const stage = useRef<HTMLElement>(null);
   const sourceMenuRef = useRef<HTMLDivElement>(null);
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
+  const [qishuiCarReady, setQishuiCarReady] = useState(false);
   const { isCoverBackground } = useVisualAtmosphere();
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const current = view.current;
@@ -124,6 +126,16 @@ export function RecommendationStage({
     };
   }, [sourceMenuOpen]);
 
+  // 汽水星流用车机授权，不是 PC 扫码登录：打开来源弹层时读一次授权状态（已授权或授权已过期都能读推荐流）。
+  useEffect(() => {
+    if (!sourceMenuOpen) return;
+    let live = true;
+    void window.nebulaAPI?.qishuiCarLoginStatus?.().then(result => {
+      if (live) setQishuiCarReady(!!result?.ok && result.data.state !== 'unauthorized');
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [sourceMenuOpen]);
+
   useEffect(() => {
     const node = stage.current;
     if (!node || hidden || blocked) return;
@@ -156,9 +168,10 @@ export function RecommendationStage({
     return () => { node.removeEventListener('wheel', wheel); window.removeEventListener('keydown', keyboard, true); };
   }, [hidden, blocked, move, close]);
 
+  const isLogged = (source: FlowSource) => source === 'qishui-fm' ? qishuiCarReady : !!accounts[flowSourcePlatform[source]]?.loggedIn;
   const orderedSources = [...sources].sort((a, b) => {
-    const aLogged = !!accounts[flowSourcePlatform[a]]?.loggedIn;
-    const bLogged = !!accounts[flowSourcePlatform[b]]?.loggedIn;
+    const aLogged = isLogged(a);
+    const bLogged = isLogged(b);
     if (aLogged !== bLogged) return aLogged ? -1 : 1;
     return sources.indexOf(a) - sources.indexOf(b);
   });
@@ -251,7 +264,7 @@ export function RecommendationStage({
                 )}
                 {orderedSources.map(source => {
                   const platform = flowSourcePlatform[source];
-                  const logged = !!accounts[platform]?.loggedIn;
+                  const logged = isLogged(source);
                   const meta = platformMeta(platform);
                   const active = view.channel === source;
                   return (
@@ -271,7 +284,7 @@ export function RecommendationStage({
                         <span className="flow-source-item-name">{flowLabels[source]}</span>
                       </span>
                       <span className="flow-source-item-meta">
-                        {active ? '当前' : !logged ? '未登录' : ''}
+                        {active ? '当前' : !logged ? (source === 'qishui-fm' ? '未授权' : '未登录') : ''}
                       </span>
                     </button>
                   );

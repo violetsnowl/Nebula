@@ -626,6 +626,26 @@ export class QishuiCar {
     }
   }
 
+  // ----- 推荐 -----
+
+  /**
+   * 私人推荐流：车机 `/feed/song-tab/`（接口、请求体形状参考 MIT 许可的 qishui-music-api 的 `feed` 操作与 Folia 的汽水推荐，代码自写）。
+   * 只读：`played_media` 恒为空，不带场景 / 偏好，不调用任何不喜欢 / 红心接口。
+   * `requests` 是本次流里已成功的请求数（决定首次请求标记与请求计数）；走公共读取（客户端令牌 + 账号 user_id），不用签名票据。
+   * 没有车机授权记录抛 auth-required；返回原始曲目条目，映射在推荐服务里。
+   */
+  async fetchFeedItems(requests: number, count = 20): Promise<any[]> {
+    const credential = this.loadCredential();
+    if (!credential) throw new CarError('auth-required', '没有车机授权', undefined, 'credential');
+    const data = await this.publicRead('/feed/song-tab/', credential, {
+      played_media: [], is_first_request: requests === 0, with_client_cache: requests !== 0, is_did_first_request: false, count,
+      feed_preference: { scene_mode_id: null, scene_mode_select_time: null, preference_mode: null,
+        total_request_count: requests + 1, preference_mode_request_count: requests + 1, current_mode_request_count: requests + 1 },
+    });
+    if (!Array.isArray(data.items)) throw new CarError('invalid-response', '推荐流缺少曲目', undefined, 'feed');
+    return data.items.filter((item: any) => !item?.type || item.type === 'track');
+  }
+
   // ----- 取链 -----
 
   /**

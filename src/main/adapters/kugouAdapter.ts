@@ -87,6 +87,15 @@ export function kugouMobileSign(params: SignParams, body = ''): string {
   return md5(ANDROID_SALT + joined + body + ANDROID_SALT);
 }
 
+/** 手机端「参数密钥」：md5(appid + 盐 + clientver + data)，私人 FM 请求体里的 `key`（KuGouMusicApi 的 signParamsKey）。 */
+export function kugouParamsKey(data: string | number): string {
+  return md5(`${ANDROID_APPID}${ANDROID_SALT}${ANDROID_CLIENTVER}${data}`);
+}
+
+/** 手机端协议的应用号与客户端版本（私人 FM 请求体要带）。 */
+export const KUGOU_MOBILE_APPID = ANDROID_APPID;
+export const KUGOU_MOBILE_CLIENTVER = ANDROID_CLIENTVER;
+
 /** 手机端请求头（与客户端一致的内部标识头）。 */
 export function kugouMobileHeaders(mid: string, dfid: string, clienttime: number | string): Record<string, string> {
   return {

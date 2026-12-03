@@ -34,6 +34,13 @@ export const YTMUSIC_LIKED_ID = 'LL';
 const LIKED_NAME = '赞过的视频';
 /** 「赞过的视频」里超过这个时长（秒）的视频当作非歌曲（播客、实况）丢掉。 */
 export const YTMUSIC_LIKED_MAX_SEC = 15 * 60;
+/**
+ * 单曲电台（星流）走 YouTube Music 网页端的 `next`，以访客身份读（不带令牌，Folia 同款；2026-10-08 Folia 在访客身份下实测 50 首）。
+ * 版本号不要求精确：YouTube 对不过旧的网页端版本照常应答。
+ */
+const MUSIC_ORIGIN = 'https://music.youtube.com';
+const WEB_REMIX_VERSION = '1.20260901.01.00';
+const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
 /** 登录令牌失效且无法续期（invalid_grant，或续期后仍 401）。 */
 export class YtmusicAuthExpired extends Error {
@@ -250,6 +257,65 @@ export function parseYtmusicDuration(text: string): number {
   const parts = String(text ?? '').trim().split(':');
   if (parts.length < 2 || parts.length > 3 || parts.some((p) => !/^\d{1,2}$/.test(p) && !/^\d+$/.test(p))) return 0;
   return parts.reduce((sum, p) => sum * 60 + Number(p), 0);
+}
+
+/** 递归收集 playlistPanelVideoRenderer（电台队列里的一首歌；包装成 wrapper 的也钻进去）。 */
+function collectPanelVideos(node: unknown, out: Record<string, any>[] = [], depth = 0): Record<string, any>[] {
+  if (!node || typeof node !== 'object' || depth > 40) return out;
+  if (Array.isArray(node)) {
+    for (const x of node) collectPanelVideos(x, out, depth + 1);
+    return out;
+  }
+  const o = node as Record<string, any>;
+  if (o.playlistPanelVideoRenderer && typeof o.playlistPanelVideoRenderer === 'object') out.push(o.playlistPanelVideoRenderer);
+  for (const [k, v] of Object.entries(o)) if (k !== 'playlistPanelVideoRenderer') collectPanelVideos(v, out, depth + 1);
+  return out;
+}
+
+/**
+ * 单曲电台队列里的一首歌（`playlistPanelVideoRenderer`）→ Track：歌手 / 专辑取署名行里带页面类型的片段，
+ * 没有类型时退回「歌手 • 专辑 • 年份」的第一段；播客和超过 15 分钟的非歌曲丢掉。
+ */
+export function mapYtmusicRadioTrack(renderer: Record<string, any> | undefined | null): Track | null {
+  try {
+    const id = typeof renderer?.videoId === 'string' ? renderer.videoId : '';
+    if (!renderer || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    const title = cleanMetadataText(textOf(renderer.title)).trim();
+    if (!title) return null;
+    const videoType = String(renderer.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType ?? '');
+    if (/PODCAST/i.test(videoType)) return null;
+    const duration = parseYtmusicDuration(textOf(renderer.lengthText));
+    if (duration > YTMUSIC_LIKED_MAX_SEC) return null;
+    const runs: any[] = Array.isArray(renderer.longBylineText?.runs) ? renderer.longBylineText.runs : [];
+    const pageOf = (run: any) => String(run?.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType ?? '');
+    const artists = runs.filter((run) => /ARTIST|USER_CHANNEL/.test(pageOf(run))).map((run) => cleanMetadataText(String(run.text ?? '')).trim()).filter(Boolean);
+    const album = cleanMetadataText(String(runs.find((run) => /ALBUM/.test(pageOf(run)))?.text ?? '')).trim();
+    if (!artists.length) {
+      const first = runs.map((run) => String(run?.text ?? '')).join('').split(' • ')[0]?.trim() ?? '';
+      if (first) artists.push(...first.split(/\s*(?:,|&|、)\s*/).filter(Boolean));
+    }
+    const cover = largestThumb(renderer.thumbnail?.thumbnails);
+    return {
+      id: `ytmusic:${id}`, title, artist: artists[0] ?? '未知歌手', artists: artists.length ? artists : ['未知歌手'], album,
+      cover, coverInfo: cover ? { url: cover, verified: false } : undefined, duration,
+      platform: 'ytmusic', sourceId: id, originalUrl: '', fallbackUrl: '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 电台 / 播放队列的 `next` 应答 → 曲目（按队列顺序，同一视频只留一首）。 */
+export function parseYtmusicRadio(data: unknown): Track[] {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const renderer of collectPanelVideos(data)) {
+    const track = mapYtmusicRadioTrack(renderer);
+    if (!track || seen.has(track.sourceId)) continue;
+    seen.add(track.sourceId);
+    out.push(track);
+  }
+  return out;
 }
 
 /* ---------- 标题清洗 ---------- */
@@ -639,6 +705,23 @@ export class YtmusicClient {
   async accountInfoWithToken(accessToken: string): Promise<YtmusicAccountInfo | null> {
     return parseYtmusicAccount(await this.callWithToken('account/accounts_list', {}, accessToken));
   }
+
+  /**
+   * 网页端 `next`（访客身份，不带令牌也不带 Cookie）：读一首歌的单曲电台队列（`RDAMVM` + videoId）。
+   * 只读；不碰账号，所以不走续期逻辑。非 200 抛错。
+   */
+  async guestNext(body: Record<string, unknown>): Promise<Record<string, any>> {
+    const res = await this.transport({
+      url: `${MUSIC_ORIGIN}/youtubei/v1/next?prettyPrint=false`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'User-Agent': WEB_UA, Origin: MUSIC_ORIGIN, Referer: `${MUSIC_ORIGIN}/`,
+        'X-Youtube-Client-Name': '67', 'X-Youtube-Client-Version': WEB_REMIX_VERSION,
+      },
+      body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: WEB_REMIX_VERSION, hl: 'zh-CN', gl: 'US' } }, ...body }),
+    });
+    return YtmusicClient.ok({ status: res.status, json: res.status === 200 ? parseJson(res.text) : {} });
+  }
 }
 
 /**
@@ -690,6 +773,30 @@ export class YtmusicAdapter implements PlatformAdapter {
       if (!kept.length) throw new Error('YouTube 歌单为空、不存在或未公开');
       return { id, platform: 'ytmusic', name: name || `YouTube 歌单 ${id}`, cover: kept.find((t) => t.cover)?.cover ?? '', tracks: kept };
     });
+  }
+
+  /**
+   * 星流的种子：「赞过的视频」（含 YouTube Music 里点赞的歌）的第一页，一次请求，不翻页；超过 15 分钟的非歌曲丢掉。
+   * 需要登录；令牌失效抛 YtmusicAuthExpired。
+   */
+  async fetchLikedSeeds(): Promise<Track[]> {
+    if (!this.cookies.get('ytmusic')?.cookies) throw new YtmusicAuthExpired();
+    const data = await this.client.call('browse', { browseId: `VL${YTMUSIC_LIKED_ID}` });
+    const seen = new Set<string>();
+    return collectTiles(data).map(mapYtmusicTrack).filter((track): track is Track => {
+      if (!track || seen.has(track.sourceId) || track.duration > YTMUSIC_LIKED_MAX_SEC) return false;
+      seen.add(track.sourceId);
+      return true;
+    });
+  }
+
+  /** 一首歌的单曲电台（`RDAMVM` + videoId，访客读，约 50 首，队列里含种子本身）。 */
+  async fetchRadioTracks(videoId: string): Promise<Track[]> {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return [];
+    const data = await this.client.guestNext({
+      videoId, playlistId: `RDAMVM${videoId}`, isAudioOnly: true, tunerSettingValue: 'AUTOMIX_SETTING_NORMAL', enablePersistentPlaylistPanel: true,
+    });
+    return parseYtmusicRadio(data);
   }
 
   /** 歌单没有封面时补的图：只读第一页，取第一首有封面的。 */

@@ -1,14 +1,17 @@
 import { kugouCommonParams, kugouMobileHeaders, kugouMobileSign, kugouSignedQuery, parseKugouTicket } from '../adapters/kugouAdapter';
-import { mapKugouRecommendation, mapNeteaseRecommendation, mapQqRecommendation } from './recommendationTracks';
+import { mapKugouRecommendation, mapNeteaseRecommendation, mapQishuiRecommendation, mapQqRecommendation } from './recommendationTracks';
 import type { HttpClient } from '../http';
 import type { AppleMusicClient } from '../adapters/applemusicAdapter';
 import type { BodianAdapter } from '../adapters/bodianAdapter';
+import type { QishuiAdapter } from '../adapters/qishuiAdapter';
 import type { SpotifyAdapter } from '../adapters/spotifyAdapter';
+import type { YtmusicAdapter } from '../adapters/ytmusicAdapter';
 import { callNcmModule } from '../ncm/ncmApi';
 import { cleanMetadataText } from '../parsers/metadataText';
 import type { PlaylistSummary, Track } from '../types';
 import { qqComm, qqCredential } from './qqSession';
-import { readKugouCards, readKugouRanks } from './recommendationKugou';
+import { readKugouCards, readKugouPersonalFm, readKugouRanks } from './recommendationKugou';
+import { createBufferedFeed, createSeedRadio } from './recommendationRadio';
 import { recommendationCalendarDate, type ConstellationReader, type ConstellationTrackList } from './recommendationSnapshots';
 import type { FlowProvider, FlowSource } from './recommendationFlow';
 
@@ -240,7 +243,37 @@ export function createConstellationReader(http: HttpClient, apple?: AppleMusicCl
   };
 }
 
-export function createFlowProviders(http: HttpClient, bodian?: BodianAdapter): Record<FlowSource, FlowProvider> {
+/** 星流来源要用的适配器（令牌在适配器里续期，不能在这里自己拼请求）；没传的来源会报「适配器未连接」。 */
+export type FlowAdapters = {
+  bodian?: Pick<BodianAdapter, 'fetchRecommendations'>;
+  qishui?: Pick<QishuiAdapter, 'car'>;
+  spotify?: Pick<SpotifyAdapter, 'fetchLikedSeeds' | 'fetchRadioTracks'>;
+  ytmusic?: Pick<YtmusicAdapter, 'fetchLikedSeeds' | 'fetchRadioTracks'>;
+};
+
+/** 汽水车机推荐流一次要的曲目数（每次交出一小批，余下的留给下一次补货）。 */
+const QISHUI_FEED_COUNT = 20;
+
+export function createFlowProviders(http: HttpClient, adapters: FlowAdapters = {}): Record<FlowSource, FlowProvider> {
+  const need = <T,>(adapter: T | undefined, name: string): T => {
+    if (!adapter) throw new Error(`${name}适配器未连接`);
+    return adapter;
+  };
+  // 汽水：请求计数决定首次请求标记；新会话从头计。
+  let qishuiRequests = 0;
+  const qishui = createBufferedFeed(async () => {
+    const items = await need(adapters.qishui, '汽水').car.fetchFeedItems(qishuiRequests, QISHUI_FEED_COUNT);
+    qishuiRequests++;
+    return tracks(items, mapQishuiRecommendation);
+  });
+  const spotify = createSeedRadio({
+    seeds: () => need(adapters.spotify, 'Spotify').fetchLikedSeeds(),
+    radio: seed => need(adapters.spotify, 'Spotify').fetchRadioTracks(seed.sourceId),
+  });
+  const ytmusic = createSeedRadio({
+    seeds: () => need(adapters.ytmusic, 'YouTube Music').fetchLikedSeeds(),
+    radio: seed => need(adapters.ytmusic, 'YouTube Music').fetchRadioTracks(seed.sourceId),
+  });
   return {
     'netease-fm': { pull: async cookie => {
       const body = await readNeteaseRecommendation('personal_fm', cookie);
@@ -251,8 +284,19 @@ export function createFlowProviders(http: HttpClient, bodian?: BodianAdapter): R
       return tracks(data?.tracks, mapQqRecommendation);
     } },
     'bodian-recommend': { pull: async cookie => {
-      if (!bodian) throw new Error('波点推荐适配器未连接');
-      return bodian.fetchRecommendations(cookie);
+      if (!adapters.bodian) throw new Error('波点推荐适配器未连接');
+      return adapters.bodian.fetchRecommendations(cookie);
     } },
+    'qishui-fm': {
+      pull: () => qishui.pull(),
+      reset: () => { qishuiRequests = 0; qishui.reset(); },
+      ready: () => !!adapters.qishui?.car.loadCredential(),
+    },
+    'kugou-fm': {
+      pull: cookie => readKugouPersonalFm(http, cookie),
+      ready: cookie => !!parseKugouTicket(cookie)?.mobile,
+    },
+    'spotify-radio': { pull: () => spotify.pull(), reset: spotify.reset },
+    'ytmusic-radio': { pull: () => ytmusic.pull(), reset: ytmusic.reset },
   };
 }

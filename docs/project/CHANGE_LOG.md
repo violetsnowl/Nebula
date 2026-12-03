@@ -6,6 +6,24 @@
 
 ---
 
+## #380 — 2026-12-02 — 星流接入汽水、酷狗、Spotify、YouTube Music（对照 Folia）
+
+- 目标：用户要求扩展无界星流。对照 Folia（AGPL-3.0，只借接口思路，代码自写）的私人 FM，把星流平台推荐流从三家（网易云私人 FM、QQ 猜你喜欢、波点推荐）扩到七家。由 implementer 子代理调研与实现，主对话复核。
+- 改动点：
+  - **新增来源**（`recommendationProviders.ts`、新文件 `recommendationRadio.ts`、`recommendationKugou.ts`）：
+    - 汽水私人 FM `qishui-fm`：车机协议 `/feed/song-tab/`（queue fm），公共读取，每批 20 首，`played_media` 为空；登录看 `qishui-car` 车机授权记录。
+    - 酷狗猜你喜欢 `kugou-fm`：`/v2/personal_recommend`，只发取下一批的默认 `action=play`，**不带** hash / songid / playtime 等任何播放上报字段，不调 garbage / click_red 等反馈动作；需手机扫码票据。
+    - Spotify 歌曲电台 `spotify-radio`：最近 50 首「喜欢的歌」当种子，spclient `inspiredby-mix` 拿电台歌单，再用 pathfinder 读曲目。
+    - YouTube Music 歌曲电台 `ytmusic-radio`：电视端令牌读「赞过的视频」当种子（过滤 > 15 分钟），网页端访客 `next` 读 `RDAMVM` 单曲电台，一个电台用完换种子；不新增登录方式。
+  - **会话**（`recommendationFlow.ts`）：来源扩到 7 个，`FlowProvider` 新增可选 `reset` / `ready`；汽水 / Spotify / YouTube Music 账号键不随令牌轮换变化；单次补货最多 8 首（会话队列上限 12、低于 3 首才补）。适配器 qishuiCar / kugou / spotify / ytmusic 新增只读方法；`electron/main.cjs` 的 `createFlowProviders` 改传 `{ bodian, qishui, spotify, ytmusic }`。
+  - **前端**：来源玻璃弹层「平台推荐流」多四项（沿用已登录优先），汽水、酷狗缺车机授权 / 手机扫码时给对应提示；`App.tsx` 的默认星流改为按弹层顺序取第一个已登录的平台（原来只在网易云 / QQ / 波点里挑，只登了新四家的用户会落到网易云「请先登录」）。每家只接一个默认流，不做模式 / 场景选择。
+  - **回归**：新增 `scripts/recommendation-radio-regression.mjs`（11 项，接入 `qa:backend`），覆盖四家映射、请求只读性、账号与令牌轮换、会话重置、缺适配器冷却；`recommendation-regression.mjs` 跟着改调用形式。
+  - **文档**：`PLATFORM_MATRIX.md`、`RECOMMEND_FLOW.md`（§2、§6、§7.3、§7.5）、`NOTES.md`、`CONTEXT_SNAPSHOT.md`。
+- 验证：`pnpm build`、`pnpm qa`（控制台 0 错误）、`pnpm qa:backend`（含新增 11 项）全绿。资料副本实测（测完已删，没调任何取播放地址或反馈写接口；酷狗、汽水为摸返回格式各调了约 8–9 次，超出每端点 1–2 次的约定）：汽水两批各 20 首无重复；酷狗每批 5 首、连续两批重叠 0，调用前后听歌排行都为空；YouTube Music 种子 7 首、电台 50 首，会话第二批重叠 0（本机 Node 这次能直连 YouTube）。Spotify 未实测。来源弹层未在桌面目视确认。
+- 遗留与待拍板：① 酷狗私人 FM 要不要留——请求里没有任何播放上报，但服务端会不会记「取了一批」外部证明不了；② Spotify 的 spclient 电台接口可能嫌我们的授权范围太窄而拒绝（被拒时星流显示「暂不可用」并冷却重试），要不要扩授权让用户重新授权待定；③ YouTube Music 种子来自「赞过的视频」，会混进普通视频（电视端读不到「赞过的音乐」）；④ 汽水的「已登录」靠打开弹层时读一次车机授权，中途被登出不会立刻感知。以后做「模式 / 场景」选择器时可用的模式清单：网易云 DEFAULT / FAMILIAR / EXPLORE / PUZZLE_MODE_RCMD / SCENE_RCMD（约 30 个场景）、汽水 熟悉 / 探索 / 场景、酷狗 normal / small / peak / radio 与三个歌曲池。
+
+---
+
 ## #379 — 2026-12-02 — 记录 #377 / #378 验收与推荐歌单拍板（纯文档）
 
 - 目标：记下用户验收结论与拍板，梳理无界星流的后续空间。只改文档，不改代码。

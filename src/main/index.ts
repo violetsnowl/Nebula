@@ -38,6 +38,7 @@ export * from './services/platformRouter';
 export * from './services/recommendationSnapshots';
 export * from './services/recommendationProviders';
 export * from './services/recommendationFlow';
+export * from './services/recommendationRadio';
 export * from './services/recommendationTracks';
 export * from './services/recommendationKugou';
 export * from './login/index';

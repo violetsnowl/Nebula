@@ -20,16 +20,31 @@ export interface FlowRiverItem {
   order: number;
 }
 
+/** 来源玻璃弹层的排列顺序（已登录的会排到前面）。 */
 export const flowLabels: Record<FlowSource, string> = {
   'netease-fm': '网易云私人 FM',
   'qq-radio': 'QQ 猜你喜欢',
   'bodian-recommend': '波点推荐',
+  'qishui-fm': '汽水私人 FM',
+  'kugou-fm': '酷狗猜你喜欢',
+  'spotify-radio': 'Spotify 歌曲电台',
+  'ytmusic-radio': 'YouTube Music 歌曲电台',
 };
 
-export const flowSourcePlatform: Record<FlowSource, 'netease' | 'qq' | 'bodian'> = {
+export const flowSourcePlatform: Record<FlowSource, 'netease' | 'qq' | 'bodian' | 'qishui' | 'kugou' | 'spotify' | 'ytmusic'> = {
   'netease-fm': 'netease',
   'qq-radio': 'qq',
   'bodian-recommend': 'bodian',
+  'qishui-fm': 'qishui',
+  'kugou-fm': 'kugou',
+  'spotify-radio': 'spotify',
+  'ytmusic-radio': 'ytmusic',
+};
+
+/** 登录不够用时的提示：这几家的星流不吃普通登录（汽水要车机授权，酷狗要手机扫码票据）。 */
+export const flowLoginHints: Partial<Record<FlowSource, string>> = {
+  'qishui-fm': '汽水星流需要先在账号面板里完成「车机授权」。',
+  'kugou-fm': '酷狗星流需要用手机扫码登录。',
 };
 
 type Entry = { track: DesktopTrack; playbackId: number };
@@ -475,9 +490,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
   }, [openPlaylistChannel, openRemote]);
 
   // 任一星流平台登录状态变化时，清理其失效的保活会话；若正在看它则原地刷新状态
-  const neteaseSig = signatureFor(accounts, 'netease-fm');
-  const qqSig = signatureFor(accounts, 'qq-radio');
-  const bodianSig = signatureFor(accounts, 'bodian-recommend');
+  const sourceSigs = (Object.keys(flowLabels) as FlowSource[]).map(source => signatureFor(accounts, source)).join('|');
   useEffect(() => {
     const session = sessionRef.current;
     if (!session) return;
@@ -487,7 +500,7 @@ export function useRecommendationFlow(enabled: boolean, accounts: Record<string,
     const source = session.source;
     destroyRemote();
     if (wasViewingThis && enabled) openRemote(source, true);
-  }, [neteaseSig, qqSig, bodianSig, enabled, destroyRemote, openRemote]);
+  }, [sourceSigs, enabled, destroyRemote, openRemote]);
 
   useEffect(() => {
     if (!enabled) {

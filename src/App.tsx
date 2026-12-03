@@ -39,7 +39,8 @@ import { usePlaylistImport, type ImportCommit } from './hooks/playlistImport/use
 import { useMergedPlaylists } from './hooks/playlistImport/useMergedPlaylists';
 import type { MergeSourceRef, PlaylistMeta } from './lib/playlistTypes';
 import { useRecommendationGate } from './hooks/recommendation/useRecommendationGate';
-import { useRecommendationFlow } from './hooks/recommendation/useRecommendationFlow';
+import { flowLabels, flowSourcePlatform, useRecommendationFlow } from './hooks/recommendation/useRecommendationFlow';
+import type { FlowSource } from './main/services/recommendationFlow';
 import { RecommendationStage } from './components/recommendation/RecommendationStage';
 import { FlowAtmosphere } from './components/recommendation/FlowAtmosphere';
 import { useOverlays } from './hooks/overlays/useOverlays';
@@ -130,8 +131,8 @@ export default function App() {
   const playlist = usePlaylist();
   const recommendation = useRecommendationGate();
   const flow = useRecommendationFlow(recommendation.enabled, accounts);
-  const flowSource = accounts.netease?.loggedIn ? 'netease-fm' : accounts.qq?.loggedIn ? 'qq-radio'
-    : accounts.bodian?.loggedIn ? 'bodian-recommend' : undefined;
+  // 默认星流：按来源弹层的顺序取第一个已登录的平台（#380 起七家；汽水、酷狗还要车机授权 / 手机扫码，缺了由星流自己提示）
+  const flowSource = (Object.keys(flowLabels) as FlowSource[]).find((s) => accounts[flowSourcePlatform[s]]?.loggedIn);
   const enterFlow = useCallback(() => flow.enter(flowSource ?? 'netease-fm', songs.length > 0), [flowSource, songs.length, flow.enter]);
   const toggleFlow = useCallback(() => {
     if (flow.view) flow.leave();
