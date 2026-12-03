@@ -6,6 +6,19 @@
 
 ---
 
+## #402 — 2026-12-03 — 更新转发 Worker `/latest.json` 代理返回正文并开放 CORS
+
+- 目标：让官网（`https://lyrae.top` 等浏览器环境）可直接跨域 `fetch('https://update.lyrae.top/latest.json')` 读取版本与下载链接，避免 302 跳转至无 CORS 头的 GitHub 资产域而被拦截。
+- 改动点：
+  - `infra/update-worker/index.js`：
+    - `/latest.json` 由 302 改为在 Worker 内定位最新非草稿 Release（含 prerelease）后跟随重定向拉取资产正文，经 `JSON.parse` 校验通过再直接返回 `200`（`Content-Type: application/json; charset=utf-8`、`Cache-Control: public, max-age=300`、`Access-Control-Allow-Origin: *`），正文同步写入 `caches.default` 缓存 5 分钟；上游拉取失败或内容非合法 JSON 时返回 `502` 且不缓存正文。
+    - `OPTIONS /latest.json` 返回 `204`，附 `Access-Control-Allow-Origin: *` 与 `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`；其它路径的 `OPTIONS` 保持返回 `405`。
+    - `/latest.yml`、`/latest-mac.yml`、`/latest-linux.yml` 与带版本号安装包保持 `302` 不变。
+  - `infra/update-worker/test.mjs`：保留原有 6 项测试，新增 `latest.json` 200 正文与 CORS/缓存、`OPTIONS` 预检、非 JSON/上游异常回 `502` 不缓存共 3 项测试（合计 9 项）。
+  - `infra/update-worker/README.md`、`docs/project/ARCHITECTURE.md`：同步更新 `/latest.json` 路由与「发布与更新链路」描述。
+- 验证方式：`node infra/update-worker/test.mjs`（9/9）、`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全部通过。
+- 遗留与风险：Worker 仍待用户自行登录 Cloudflare 部署生效；真实 `fetch` 重定向行为与官网实测需在部署且存在公开 Release 资产后验证。
+
 ## #401 — 2026-12-03 — 发布第 2 步：仓库门面（中英 README、实拍素材、license 字段）
 
 - 目标：GitHub 门面只叫 Lyrae，中文为主、另配英文版；画面用真实曲库实拍，帐号信息不入镜。

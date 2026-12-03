@@ -345,5 +345,5 @@ flowchart TD
 1. **Tag**：在 `main` 同步好 `package.json` 版本号与变更日志后，打对应 `vX.Y.Z` 标签并推送到 GitHub（`violetsnowl/Lyrae`）。
 2. **CI**（`.github/workflows/release.yml`）：`preflight` 校验 tag 等于 `package.json` 版本且跑完不联网纯本地单测；`package` 矩阵在 Windows / macOS（一次出 `arm64` + `x64` dmg/zip）/ Linux（AppImage）三端运行 `package-app.mjs` 并经 `scripts/ci-guard.mjs` 复检暂存包无测试字段、无 `.exe/.dll/.node` 依赖文件；手动 `workflow_dispatch` 到上传 artifact 为止。
 3. **Release**：tag 流程汇总三端产物，用 `scripts/make-latest-json.mjs` 生成指向 `https://update.lyrae.top/<文件名>` 的 `latest.json`，连同所有安装包、`.blockmap`、`latest*.yml` 上传为 GitHub Release 资产（版本 `< 1.0.0` 标 `prerelease`）。
-4. **Worker**（`infra/update-worker/`）：绑定自定义域 `update.lyrae.top`，对 `/latest*.yml` 与 `/latest.json` 查询最新非草稿 Release（含 `prerelease`、5 分钟缓存、302 `no-cache`），对白名单带版本号安装包直转 `releases/download/v<版本>/<文件名>`（长缓存），其余路径 404。
+4. **Worker**（`infra/update-worker/`）：绑定自定义域 `update.lyrae.top`，查询最新非草稿 Release（含 `prerelease`、5 分钟缓存）后：对 `/latest*.yml` 回 `302 + no-cache`；对 `/latest.json` 由 Worker 跟随重定向拉取资产、校验 JSON 后直接回 `200` 正文（5 分钟缓存 `public, max-age=300`、带 `Access-Control-Allow-Origin: *`，`OPTIONS` 预检回 `204`），供客户端与官网跨域读取；对白名单带版本号安装包直转 `releases/download/v<版本>/<文件名>`（长缓存），其余路径 404。
 5. **客户端**（`electron/updater.cjs`）：打包读取 `https://update.lyrae.top`；Windows / Linux 经 `electron-updater` 读 `latest*.yml` 自动下载并在退出或「现在重启」时静默换装，macOS 读 `latest.json` 提示用户前往允许域名的下载页手动下载。
