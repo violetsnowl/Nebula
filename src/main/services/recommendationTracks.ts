@@ -41,3 +41,39 @@ export function mapKugouRecommendation(raw: Row): Track | null {
     hqHash: text(raw.hash_320), sqHash: text(raw.hash_flac || raw.hash_ape), resHash: text(raw.hash_high),
     privilege: number(raw.privilege), ...isrcFrom(raw) } };
 }
+
+const kugouCover = (...values: unknown[]) => {
+  const raw = values.map(text).find(Boolean) ?? '';
+  return safeCover(raw.replace(/\{size\}/g, '400'));
+};
+
+/**
+ * 酷狗「推荐卡」（youth/v1/song/single_card_recommend）的歌曲，以及听歌排行（user listen）的行。
+ * 字段与日推不同：标题在 `ori_audio_name`（+ 后缀），歌手在 `authors[]`，歌曲本体在 `audio_info`
+ * （顶层 `hash` 是点评条目的文件，不是歌曲；`mixsongid` / `album_audio_id` 与 `audio_info` 对应），
+ * 专辑在 `album_info`。排行行没见过真数据，按同模块别的客户端读到的样子兼容：`name`（歌手 - 歌名）、`singername`、
+ * `album_name`、`duration`（毫秒）、`image`。
+ */
+export function mapKugouCardRecommendation(raw: Row): Track | null {
+  if (!raw) return null;
+  const info: Row = raw.audio_info && typeof raw.audio_info === 'object' ? raw.audio_info : {};
+  const hash = (text(info.hash) || text(info.hash_128) || text(raw.hash)).toUpperCase();
+  const filename = text(raw.name || raw.filename);
+  const [filenameArtist, ...filenameTitle] = filename.split(' - ');
+  const suffix = text(raw.suffix_audio_name);
+  const base = text(raw.ori_audio_name) || text(raw.songname) || (filenameTitle.length ? filenameTitle.join(' - ') : filename);
+  const title = suffix && !base.includes(suffix) ? `${base} ${suffix}` : base;
+  const authors = Array.isArray(raw.authors) ? raw.authors.map(author => text(author?.author_name)).filter(Boolean) : [];
+  const split = (value: unknown) => text(value).split(/[、,，]/).map(part => part.trim()).filter(Boolean);
+  const artists = authors.length ? authors : split(raw.author_name || raw.singername || (filenameTitle.length ? filenameArtist : ''));
+  const album: Row = raw.album_info && typeof raw.album_info === 'object' ? raw.album_info : {};
+  const milliseconds = number(info.timelength_128) || number(info.timelength) || number(raw.duration);
+  const seconds = milliseconds > 10000 ? Math.round(milliseconds / 1000) : milliseconds;
+  const track = mapKugouMobileTrack({
+    hash, songname: title, singername: artists.join(','), album_name: text(album.album_name || raw.album_name), album_id: album.album_id ?? raw.album_id,
+    imgurl: kugouCover(album.sizable_cover, info.trans_param?.union_cover, raw.sizable_cover, raw.image), duration: seconds,
+  });
+  if (!track) return null;
+  return { ...track, extra: { ...track.extra, mixSongId: raw.mixsongid, albumAudioId: raw.album_audio_id,
+    hqHash: text(info.hash_320), sqHash: text(info.hash_flac), privilege: number(info.privilege), ...isrcFrom(raw) } };
+}

@@ -6,6 +6,21 @@
 
 ---
 
+## #378 — 2026-12-02 — 系统推荐歌单对照 Folia 补来源（网易云 / QQ / 酷狗 / 波点 / Spotify）
+
+- 目标：用户用同一 QQ 账号对比开源播放器 Folia（`chthollyphile/folia-major`，AGPL-3.0，只借接口地址、参数与返回形状，代码自写），Folia 拿到的平台推荐歌单多得多；把左侧「系统推荐歌单」分组补到接近它的水平。由 implementer 子代理调研与实现，主对话复核。
+- 改动点：
+  - **新增来源**（`recommendationProviders.ts`、新文件 `recommendationKugou.ts`）：网易云首页货架歌单 `netease-home`、听歌排行本周 / 全部 `netease-rank`；QQ 歌单广场推荐 `qq-playlists`（一次 60 张）、「新发风向」日更歌单 `qq-foryou`（feed subtype 511，Folia 没收）、听歌排行本周 / 年榜 `qq-rank`；酷狗推荐卡 `kugou-cards`（6 个 card_id）与听歌排行 `kugou-rank`；波点个性化歌单 `bodian-discover`（`discover-N`，点开才取曲目）与发现页最热歌单 `bodian-featured`；Spotify「为你制作」页 `spotify-made`（取前 30 张）。
+  - **快照**（`recommendationSnapshots.ts`）：内容新增 `trackLists` 形状，给没有可再打开歌单 id 的排行榜与酷狗推荐卡用，曲目随快照存；波点、Spotify 纳入账号隔离，Spotify 令牌每小时轮换不清快照、登出才清；多请求来源全有或全无，不缓存残缺快照。
+  - **适配器**：波点新增 Discover 摘要 / 详情与最热歌单摘要；Spotify 新增 pathfinder `browsePage` 读「为你制作」；酷狗推荐卡曲目映射 `mapKugouCardRecommendation`（歌曲本体在 `audio_info`，顶层 `hash` 不是歌）。`electron/main.cjs` 给推荐读取器多传 bodian、spotify 适配器；`src/main/index.ts` 导出酷狗读取器给回归用。
+  - **前端**（`useRecommendedPlaylists.ts`）：分组按「日推 → 个人排行 → 个性化推荐 → 编辑精选」稳定排序，同一张远端歌单出现在几个来源时只留先到的；展示方式不变。
+  - **回归**：新增 `scripts/recommendation-sources-regression.mjs`（11 项，接入 `qa:backend`）。
+  - **文档**：`PLATFORM_MATRIX.md` 推荐表、`RECOMMEND_FLOW.md`（二期更新表、§6、来源、§7.5）、`NOTES.md`「系统推荐歌单的扩展来源」踩坑、`CONTEXT_SNAPSHOT.md`。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend`（含新增 11 项）全绿。用户资料副本实测（已删 Spotify 条目，每端点 1–2 次，平台串行，没调任何取播放地址的接口）：QQ 广场 60 张（「欧美｜致幻女嗓·致瘾电子」238 首）、排行本周 100 / 年榜 10、新发风向 30 首；网易云首页货架 24 张、排行 100 + 100；酷狗推荐卡 5–6 张各 30 首；波点 Discover 4 × 30、最热 8 张；酷狗排行请求通但这个账号没有收听记录。
+- 遗留与待拍板：Spotify 未实测（`browsePage` 查询哈希取自 Folia，可能过期，失败按暂不可用处理）；酷狗推荐卡曲目能否播放、酷狗排行的真实行字段未验证；网易云风格日推需升级 NCM 到 4.41，未接；YouTube Music 需网页 Cookie 登录，未接。待用户定：各平台条目上限（QQ 60、网易云 24 未截断，Spotify 截 30）、波点最热算不算推荐、「新发风向」留不留、Spotify 不登出换号时旧快照最长留到次日 06:00 是否接受。`scripts/perf-launch.cjs` 的推荐假快照没跟着改，性能场景的推荐行数会变多。
+
+---
+
 ## #377 — 2026-12-02 — 门厅转正；隐藏卡片 / 歌词不再挡住聆听；空格键播放 / 暂停
 
 - 目标：用户验收通过 #375、#376 及早先的 #328、#329、#335，并拍板门厅转正；修用户发现的 bug——在「设置 › 外观」里打开「隐藏星云卡片」或「隐藏星云上的歌词」（单开或同开）后，再也进不了聆听；加第一个键盘快捷键：空格 = 播放 / 暂停。

@@ -18,15 +18,15 @@
 
 | 平台 | 日推/推荐歌单 | 推荐流 |
 |---|---|---|
-| 网易云 | 日推和个性歌单摘要保持接入。 | 私人 FM 保持接入。 |
-| QQ | 当日动态歌单和雷达保持接入。 | 猜你喜欢保持接入。 |
-| 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。 | 不接：私人 FM 的 `play` 动作未证无副作用，不用于预取。 |
-| 酷我 | 不接：旧公开精选 200 但无列表样本。 | 不接：无续拉样本。 |
-| 波点 | 不接：短批次不是日推。 | 已接入「波点推荐」；同请求可续拉，每批实测 6 首，未证私人化或固定批大小。 |
-| 汽水 | 不接：当前 PC 路径 404。 | 不接：App 路径未验，PC 404 后未发更多请求。 |
-| Spotify | 不接：Web API 的算法、编辑歌单权限受限。 | 不接：Web API 推荐受限；未来可只用 Nebula 自有数据或用户手选种子，本期不做。 |
-| YouTube Music | 不接：电视端、借现有 OAuth 令牌的网页形状均 400。 | 不接：未实测 `next`；不能把文献游标当现成接口。 |
-| Apple Music | 已接入私人 Mix：19 个组有关系，副本取到 5 张私人 Mix；抽一张 25 首，均有 ISRC。 | 不接：电台引用不是待播曲目。 |
+| 网易云 | 日推和个性歌单摘要保持接入；对照 Folia 补首页货架歌单（`homepage_block_page`，2 页，实测 24 张）与听歌排行（`user_record`，本周 / 全部各 100 首）。风格日推（`/api/homepage/category/daily/song/list`）要 xeapi 通道，本库 4.40.0 没有，不接。 | 私人 FM 保持接入。 |
+| QQ | 当日动态歌单和雷达保持接入；对照 Folia 补歌单广场推荐（`PlaylistSquare/GetRecommendFeed`，实测 60 张）、听歌排行（`ListenReportSvr/GetRank`，周 100 首 / 去年年榜 10 首）与首页 feed「为你打造」货架里的第二张日更歌单「新发风向」（subtype 511，30 首；每日 30 首与 Folia 的 `aiDissInfo` dirid 202 是同一份）。 | 猜你喜欢保持接入。 |
+| 酷狗 | 日推保留；网页 0/3，二期 H5 直取 1 首、QQ 换源 2 首。返回「需换源」。对照 Folia 补推荐卡（`youth/v1/song/single_card_recommend`，card 3006/3001/3004/3014/3101/3005，实测 5–6 张各 30 首，空卡跳过）与听歌排行（`listenservice.kugou.com/v2/get_list`，请求通，副本账号无收听记录，行字段未见真数据）。 | 不接：私人 FM 的 `play` 动作未证无副作用，不用于预取。 |
+| 酷我 | 不接：旧公开精选 200 但无列表样本；Folia 没有酷我模组，无可对照来源。 | 不接：无续拉样本。 |
+| 波点 | 对照 Folia 补个性化专属歌单（`home/module?moduleId=1` + `home/aiPlaylistDetail`，4 张各 30 首）与最热歌单（`finds/playlist` 的 hot 组 8 张，平台精选）；桌面短批次不是日推仍成立。 | 已接入「波点推荐」；同请求可续拉，每批实测 6 首，未证私人化或固定批大小。 |
+| 汽水 | 不接：当前 PC 路径 404；Folia 的汽水推荐是电台场景卡（`radio`），不是歌单，无缺口。 | 不接：App 路径未验，PC 404 后未发更多请求。 |
+| Spotify | 对照 Folia 补「为你制作」页（pathfinder `browsePage`，页面 uri `spotify:page:0JQ5DAt0tbjZptfcdMSKl3`，Folia 2026-10-08 读到 9 个分区 138 张），取前 30 张摘要；**未实测**（按要求副本不带 Spotify 令牌），哈希可能被 Spotify 换掉，失败按暂不可用。公开 Web API 仍受限。 | 不接：Web API 推荐受限；未来可只用 Nebula 自有数据或用户手选种子，本期不做。 |
+| YouTube Music | 不接：电视端、借现有 OAuth 令牌的网页形状均 400；Folia 靠网页登录 cookie 读 `FEmusic_home`，需新增网页登录；本轮本机直连不到 YouTube，未复测。 | 不接：未实测 `next`；不能把文献游标当现成接口。 |
+| Apple Music | 已接入私人 Mix：19 个组有关系，副本取到 5 张私人 Mix；抽一张 25 首，均有 ISRC。Folia 只有实时电台，无缺口。 | 不接：电台引用不是待播曲目。 |
 
 **证据口径：**「实测」只指本次真实账号资料副本的读取或字段映射，不包括是否能出声、是否能换源、歌词质量、跨日刷新或反馈写入。第三方项目的历史结果单独标「资料」；未知不等于下线。日推首数是本账号样本，不是固定契约。
 
@@ -44,7 +44,7 @@
 
 **取证约束。** 每轮重复制 `%APPDATA%\music-nebula`（含 `Partitions\applemusic-login`，跳过缓存与锁文件），清掉副本 Spotify 条目后由包装脚本先设 Electron `userData`，再加载 `electron/main.cjs`，Playwright `_electron` 驱动；空白渲染页并关闭探针进程内的启动探活、QQ 自动续期和壁纸清理。按平台串行；单端点 1–2 次；不调取链、不写回、不中途登录或切换正式实例。Apple 初次在本地被桥拒绝（探针入参错误），修正后用新副本才得到上述响应；酷狗首次计数路径错误，第二次从 `song_list` 确认数量。资料不能证明刷新、连续性或许可时保留未知。
 
-**可复核来源：** [QQ 接口与实报](https://github.com/Yyyangshenghao/simple-music/blob/master/docs/qq-music-api.md) · [酷狗模块/接口文档](https://github.com/MakcRe/KuGouMusicApi/tree/main/module) · [酷我精选旧路由](https://github.com/qyhqiu/kuwoMusicApi/blob/master/app/service/recGedan.ts) · [波点产品报道](https://www.geekpark.net/news/293875) · [汽水 App 线索](https://github.com/guowenye/qishui-api/blob/main/src/qishuiClient.js) · [Spotify 2024 接口调整](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) / [2026 开发模式](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) / [平台政策](https://developer.spotify.com/policy) · [YouTube Music 电台资料](https://ytmusicapi.readthedocs.io/en/stable/faq.html) · Apple [推荐](https://developer.apple.com/documentation/applemusicapi/get-multiple-recommendations) / [最近电台](https://developer.apple.com/documentation/applemusicapi/get-recently-played-stations)。网易云以锁定依赖 `@neteasecloudmusicapienhanced/api@4.40.0` 的 `module/` 源码为准。
+**可复核来源：** 对照来源 [Folia（AGPL-3.0，只借接口地址与参数思路，代码自写）](https://github.com/chthollyphile/folia-major) · [QQ 接口与实报](https://github.com/Yyyangshenghao/simple-music/blob/master/docs/qq-music-api.md) · [酷狗模块/接口文档](https://github.com/MakcRe/KuGouMusicApi/tree/main/module) · [酷我精选旧路由](https://github.com/qyhqiu/kuwoMusicApi/blob/master/app/service/recGedan.ts) · [波点产品报道](https://www.geekpark.net/news/293875) · [汽水 App 线索](https://github.com/guowenye/qishui-api/blob/main/src/qishuiClient.js) · [Spotify 2024 接口调整](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) / [2026 开发模式](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) / [平台政策](https://developer.spotify.com/policy) · [YouTube Music 电台资料](https://ytmusicapi.readthedocs.io/en/stable/faq.html) · Apple [推荐](https://developer.apple.com/documentation/applemusicapi/get-multiple-recommendations) / [最近电台](https://developer.apple.com/documentation/applemusicapi/get-recently-played-stations)。网易云以锁定依赖 `@neteasecloudmusicapienhanced/api@4.40.0` 的 `module/` 源码为准。
 
 ## 3. 接入架构
 
@@ -101,7 +101,7 @@
 | 方法 | 参数与结果 | 前端接法 |
 |---|---|---|
 | `recommendEnabled` / `recommendSetEnabled` | 无参 / `enabled:boolean` → `boolean` | 启动时由 `useRecommendationGate` 自动开启（#375 起，无 UI 开关）。 |
-| `recommendConstellation` | `netease-daily`、`netease-playlists`、`qq-daily`、`qq-radar`、`kugou-daily`、`applemusic-mixes` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(snapshot.platform,id)`。刷新只更新卡，不替换正在播放的队列。 |
+| `recommendConstellation` | `netease-daily`、`netease-playlists`、`netease-home`、`netease-rank`、`qq-daily`、`qq-foryou`、`qq-radar`、`qq-playlists`、`qq-rank`、`kugou-daily`、`kugou-cards`、`kugou-rank`、`bodian-discover`、`bodian-featured`、`spotify-made`、`applemusic-mixes` → `ready` 带快照，或 `notLoggedIn` / `accountChanged` / `empty` / `unavailable` | `snapshot` 带 `platform/source/date/fetchedAt/refreshAt/stale`；`kind:'tracks'` 带 `tracks`，`kind:'playlists'` 只带摘要 `playlists`，点开用 `importPlaylistId(snapshot.platform,id)`；`kind:'trackLists'`（排行榜、酷狗推荐卡，没有可再打开的歌单 id）带 `lists:[{id,name,cover,tracks}]`，每个 list 按 `tracks` 条目打开，不再请求。刷新只更新卡，不替换正在播放的队列。 |
 | `recommendFlowOpen` | `netease-fm` / `qq-radio` / `bodian-recommend` → `{status:'open',state}`，或 `notLoggedIn` / `closed` | 同来源同登录复用活动会话，换来源结束旧会话；单来源，不混流。波点入口只叫「波点推荐」。 |
 | `recommendFlowPeek` / `recommendFlowFill` | `id` → `FlowState` 或 `null` | `Peek` 读状态不发请求；`Fill` 在 ≤3 首且退避到期时尝试补一批。非强刷；按 `retryAt` 等待，不做逐帧轮询。 |
 | `recommendFlowTake` | `id` → `{track,state}` 或 `null` | 取下一首；缺货时 `track:null`，已关闭时整个结果为 `null`。返回的候选通过现有 `resolveSong` 和播放/歌词链路处理；不为候选预取播放地址。 |
@@ -191,3 +191,9 @@
 - #375（2026-12-02 用户拍板转正）：
   - **推荐流转正**：移出舞台实验室，有桌面桥就默认开启（见 §6、§7.1）。
   - **星流取色跟本曲**：用户用壁纸 / 自定义图片当背景时，根节点 `--ly-a` / `--ly-b` / `--acc` 是背景媒体取色，而星流用本曲色场盖住了背景，歌词却沿用了壁纸色（用户发现）。现在 `applyCoverStats` 另写一组按当前封面算的 `--cover-ly-a` / `--cover-ly-b` / `--cover-acc`（算法同环境光，环境光模式下两组同值），`.flow-stage` 内改读这一组：星流歌词、来源弹层当前项、河流微光都跟正在放的这首。底部播放条在 `.flow-stage` 外，仍跟背景。#376 起这条规则并入 `styles.css` 的聆听场景统一规则（听音空间 / 版面 / 穿行同样跟本曲）。
+- #（待编号）（2026-12-02 系统推荐歌单对照 Folia 补来源）：
+  - **调研结论**：Folia（chthollyphile/folia-major，AGPL-3.0，只借接口思路）首页的平台推荐歌单来自三处：推荐歌单（QQ 歌单广场 60 张、网易云首页货架、酷狗 6 张推荐卡、波点 Discover、Spotify「为你制作」）、每日 30 首、听歌排行；QQ 的「XX 的每日 30 首」与我们的 `qq-daily` 是同一份，无缺口。
+  - **新增来源（均为普通歌单摘要或内联曲目，沿用快照、账号隔离与错误分类）**：`netease-home`、`netease-rank`、`qq-foryou`、`qq-playlists`、`qq-rank`、`kugou-cards`、`kugou-rank`、`bodian-discover`（点开 `discover-N` 才取曲目）、`bodian-featured`、`spotify-made`。快照内容新增 `trackLists` 形状；Spotify 令牌每小时轮换，快照账号键用常量、只在登出时清（换号需先登出）。
+  - **前端**：「系统推荐歌单」分组按「日推类 → 个人排行类 → 个性化推荐歌单 → 编辑精选」稳定排序，同类保持平台返回顺序；同一张远端歌单出现在多个来源时只留先到的类别；展示方式不变。
+  - **不接**：网易云风格日推（需升级 NCM 到 4.41 的 xeapi 通道）、QQ 首页 feed 里每次都变的 500/10014/0 私荐卡、各平台公开榜单、YouTube Music（需网页登录 cookie）。
+  - **实测数（用户资料副本，2026-12-02）**：QQ 歌单广场 60、听歌排行周 100 / 年榜 10、新发风向 1×30；网易云首页货架 24、听歌排行 100+100；酷狗推荐卡 5–6 张各 30；酷狗排行请求通但账号无记录；波点 Discover 4 张各 30、最热 8 张。Spotify 未实测。

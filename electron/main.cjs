@@ -810,7 +810,7 @@ app.whenReady().then(async () => {
 
   registerIpcHandlers(ipcMain, {
     recommendations: () => ({
-      snapshots: new RecommendationSnapshots(app.getPath('userData'), cookies, createConstellationReader(http, adapters.applemusic.client)),
+      snapshots: new RecommendationSnapshots(app.getPath('userData'), cookies, createConstellationReader(http, adapters.applemusic.client, { bodian: adapters.bodian, spotify: adapters.spotify })),
       flow: new RecommendationFlow(app.getPath('userData'), cookies, createFlowProviders(http, adapters.bodian)),
     }),
     adapters,

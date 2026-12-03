@@ -3,11 +3,13 @@ import { mapKugouRecommendation, mapNeteaseRecommendation, mapQqRecommendation }
 import type { HttpClient } from '../http';
 import type { AppleMusicClient } from '../adapters/applemusicAdapter';
 import type { BodianAdapter } from '../adapters/bodianAdapter';
+import type { SpotifyAdapter } from '../adapters/spotifyAdapter';
 import { callNcmModule } from '../ncm/ncmApi';
 import { cleanMetadataText } from '../parsers/metadataText';
 import type { PlaylistSummary, Track } from '../types';
 import { qqComm, qqCredential } from './qqSession';
-import { recommendationCalendarDate, type ConstellationReader } from './recommendationSnapshots';
+import { readKugouCards, readKugouRanks } from './recommendationKugou';
+import { recommendationCalendarDate, type ConstellationReader, type ConstellationTrackList } from './recommendationSnapshots';
 import type { FlowProvider, FlowSource } from './recommendationFlow';
 
 const qqUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
@@ -46,6 +48,63 @@ function qqDailyId(payload: unknown, date: string): number | undefined {
   return ids.size === 1 ? ids.values().next().value : undefined;
 }
 
+/** QQ 歌单广场「推荐」上限：接口一次最多给 60 张，翻页无效。 */
+const QQ_SQUARE_SIZE = 60;
+/** QQ 首页 feed「为你打造」货架里，除每日 30 首（510）外的另一张日更歌单（新发风向）的卡片 subtype。 */
+const QQ_FEED_NEW_WIND_SUBTYPE = 511;
+const QQ_RANKS = [{ id: 'week', type: 2, name: '听歌排行 · 本周' }, { id: 'year', type: 4, name: '听歌排行 · 年榜' }] as const;
+/** Spotify「为你制作」页有上百张歌单，只取页面靠前的这些（每日 Mix 等排在前面）。 */
+const SPOTIFY_MADE_LIMIT = 30;
+/** 网易云首页货架：翻页读几页（实测第 1 页 5 块、第 2 页 5 块、第 3 页空）。 */
+const NETEASE_HOME_PAGES = 2;
+/** 首页货架里不当「推荐歌单」的块：榜单、最近收听。 */
+const NETEASE_HOME_SKIP = /TOPLIST|RECENT|HISTORY/;
+
+function qqFeedPlaylistId(payload: unknown, subtype: number): string | undefined {
+  const ids = new Set<string>();
+  const visit = (raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return;
+    const entry = raw as { id?: unknown; type?: unknown; subtype?: unknown };
+    if (Number(entry.type) === 500 && Number(entry.subtype) === subtype && /^[1-9]\d{0,15}$/.test(String(entry.id))) ids.add(String(entry.id));
+    for (const child of Object.values(raw)) visit(child);
+  };
+  visit(payload);
+  return ids.size === 1 ? ids.values().next().value : undefined;
+}
+
+/** 歌单广场条目 `List[].Playlist.basic` → 摘要；没有可用 tid 的跳过，数量缺失记 0。 */
+export function mapQqSquarePlaylists(list: unknown): PlaylistSummary[] {
+  const seen = new Set<string>();
+  return rows(list).flatMap(entry => {
+    const basic = entry?.Playlist?.basic;
+    const id = typeof basic?.tid === 'number' && Number.isSafeInteger(basic.tid) && basic.tid > 0 ? String(basic.tid) : '';
+    const name = cleanMetadataText(basic?.title);
+    if (!id || !name || seen.has(id)) return [];
+    seen.add(id);
+    const cover = [basic.cover?.default_url, basic.cover?.big_url, basic.cover?.medium_url, basic.cover?.small_url]
+      .find((url): url is string => typeof url === 'string' && /^https?:\/\//.test(url)) ?? '';
+    return [{ id, name, cover: cover.replace(/^http:/, 'https:'), trackCount: Number(basic.song_cnt) || 0 }];
+  });
+}
+
+/** 首页货架的块 → 歌单摘要（只收 resourceType=list 的卡，去掉榜单和最近收听块，同 id 只留第一张）。 */
+export function mapNeteaseHomePlaylists(blocks: unknown): PlaylistSummary[] {
+  const seen = new Set<string>();
+  return rows(blocks).flatMap(block => {
+    if (NETEASE_HOME_SKIP.test(String(block?.blockCode ?? ''))) return [];
+    return rows(block?.creatives).flatMap(creative => rows(creative?.resources)).flatMap(resource => {
+      const id = String(resource?.resourceId ?? '');
+      const name = cleanMetadataText(resource?.uiElement?.mainTitle?.title);
+      if (resource?.resourceType !== 'list' || !/^\d+$/.test(id) || !name || seen.has(id)) return [];
+      seen.add(id);
+      return [{ id, name, cover: String(resource?.uiElement?.image?.imageUrl ?? '').replace(/^http:/, 'https:'), trackCount: 0 }];
+    });
+  });
+}
+
+const rankList = (id: string, name: string, tracks: Track[]): ConstellationTrackList[] =>
+  tracks.length ? [{ id, name, cover: tracks.find(track => track.cover)?.cover ?? '', tracks }] : [];
+
 export function kugouRecommendationDate(value: unknown): string | undefined {
   const text = String(value ?? '');
   const match = text.match(/^(20\d{2})[-/]?(\d{2})[-/]?(\d{2})(?:$|[ T])/);
@@ -54,8 +113,79 @@ export function kugouRecommendationDate(value: unknown): string | undefined {
   return undefined;
 }
 
-export function createConstellationReader(http: HttpClient, apple?: AppleMusicClient): ConstellationReader {
+/** 读推荐歌单需要带账号令牌的适配器（令牌会在适配器里续期，不能在这里自己拼请求）。 */
+export type ConstellationAdapters = {
+  bodian?: Pick<BodianAdapter, 'fetchDiscoverSummaries' | 'fetchFeaturedSummaries'>;
+  spotify?: Pick<SpotifyAdapter, 'fetchMadeForYou'>;
+};
+
+export function createConstellationReader(http: HttpClient, apple?: AppleMusicClient, adapters: ConstellationAdapters = {}): ConstellationReader {
   return async (source, cookie, date, calendarDate) => {
+    if (source === 'bodian-discover') {
+      if (!adapters.bodian) throw new Error('波点适配器未连接');
+      return { kind: 'playlists', playlists: await adapters.bodian.fetchDiscoverSummaries(cookie) };
+    }
+    if (source === 'bodian-featured') {
+      if (!adapters.bodian) throw new Error('波点适配器未连接');
+      return { kind: 'playlists', playlists: await adapters.bodian.fetchFeaturedSummaries(cookie) };
+    }
+    if (source === 'spotify-made') {
+      if (!adapters.spotify) throw new Error('Spotify 适配器未连接');
+      return { kind: 'playlists', playlists: (await adapters.spotify.fetchMadeForYou()).slice(0, SPOTIFY_MADE_LIMIT) };
+    }
+    if (source === 'kugou-cards') return { kind: 'trackLists', lists: await readKugouCards(http, cookie) };
+    if (source === 'kugou-rank') return { kind: 'trackLists', lists: await readKugouRanks(http, cookie) };
+    if (source === 'qq-playlists') {
+      const data = await qqRecommendationRpc(http, cookie, 'music.playlist.PlaylistSquare', 'GetRecommendFeed', { From: 0, Size: QQ_SQUARE_SIZE });
+      return { kind: 'playlists', playlists: mapQqSquarePlaylists(data?.List) };
+    }
+    if (source === 'qq-rank') {
+      const lists: ConstellationTrackList[] = [];
+      for (const rank of QQ_RANKS) {
+        const data = await qqRecommendationRpc(http, cookie, 'music.individuation.ListenReportSvr', 'GetRank', { type: rank.type, uin: '', version: 'v2', token: '' });
+        lists.push(...rankList(rank.id, rank.name, tracks(data?.rank, row => mapQqRecommendation(row?.track))));
+      }
+      return { kind: 'trackLists', lists };
+    }
+    if (source === 'qq-foryou') {
+      const feed = await qqRecommendationRpc(http, cookie, 'music.recommend.RecommendFeed', 'get_recommend_feed', {
+        direction: 0, page: 1, v_cache: [], v_uniq: [], s_num: 0,
+      });
+      const id = qqFeedPlaylistId(feed, QQ_FEED_NEW_WIND_SUBTYPE);
+      if (!id) return { kind: 'playlists', playlists: [] };
+      const data = await qqRecommendationRpc(http, cookie, 'music.srfDissInfo.DissInfo', 'CgiGetDiss', { disstid: Number(id), song_begin: 0, song_num: 1, tag: true });
+      if (Number(data?.code ?? 0) !== 0) throw new Error('QQ 为你打造详情暂不可用');
+      // 网页身份读不到昵称，标题形如「的新发风向」：去掉悬空的「的」。
+      const name = cleanMetadataText(data?.dirinfo?.title).replace(/^的/, '');
+      const cover = String(data?.dirinfo?.picurl ?? '').replace(/^http:/, 'https:');
+      return { kind: 'playlists', playlists: name ? [{ id, name, cover, trackCount: Number(data?.dirinfo?.songnum) || 0 }] : [] };
+    }
+    if (source === 'netease-rank') {
+      // login_status 的正文没有顶层 code，身份在 data.profile（未登录时 profile 为空）
+      const account = await callNcmModule('login_status', { cookie });
+      const uid = Number(account.body?.data?.profile?.userId ?? account.body?.profile?.userId);
+      if (account.status !== 200 || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('网易云账号信息暂不可用');
+      const lists: ConstellationTrackList[] = [];
+      for (const rank of [{ id: 'week', type: 1, field: 'weekData', name: '听歌排行 · 本周' }, { id: 'all', type: 0, field: 'allData', name: '听歌排行 · 全部' }]) {
+        const { status, body } = await callNcmModule('user_record', { cookie, uid, type: rank.type });
+        if (status !== 200 || Number(body?.code) !== 200 || !Array.isArray(body?.[rank.field])) throw new Error('网易云听歌排行暂不可用');
+        lists.push(...rankList(rank.id, rank.name, tracks(body[rank.field], row => mapNeteaseRecommendation(row?.song))));
+      }
+      return { kind: 'trackLists', lists };
+    }
+    if (source === 'netease-home') {
+      const blocks: unknown[] = [];
+      let cursor = '';
+      for (let page = 0; page < NETEASE_HOME_PAGES; page++) {
+        const { status, body } = await callNcmModule('homepage_block_page', { cookie, refresh: !cursor, timestamp: Date.now(), ...(cursor ? { cursor } : {}) });
+        if (status !== 200 || Number(body?.code) !== 200) throw new Error('网易云首页推荐暂不可用');
+        blocks.push(...rows(body?.data?.blocks));
+        const next = body?.data?.hasMore ? body?.data?.cursor : undefined;
+        if (!next) break;
+        cursor = typeof next === 'string' ? next : JSON.stringify(next);
+      }
+      return { kind: 'playlists', playlists: mapNeteaseHomePlaylists(blocks) };
+    }
     if (source === 'applemusic-mixes') {
       if (!apple) throw new Error('Apple Music 页面桥未连接');
       return { kind: 'playlists', playlists: await apple.personalMixes() };

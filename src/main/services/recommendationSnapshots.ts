@@ -5,16 +5,30 @@ import type { CookieStore } from '../cookieStore';
 import type { PlaylistSummary, Track } from '../types';
 
 export const constellationSources = {
-  'netease-daily': 'netease', 'netease-playlists': 'netease',
-  'qq-daily': 'qq', 'qq-radar': 'qq', 'kugou-daily': 'kugou',
+  'netease-daily': 'netease', 'netease-playlists': 'netease', 'netease-home': 'netease', 'netease-rank': 'netease',
+  'qq-daily': 'qq', 'qq-foryou': 'qq', 'qq-radar': 'qq', 'qq-playlists': 'qq', 'qq-rank': 'qq',
+  'kugou-daily': 'kugou', 'kugou-cards': 'kugou', 'kugou-rank': 'kugou',
+  'bodian-discover': 'bodian', 'bodian-featured': 'bodian',
+  'spotify-made': 'spotify',
   'applemusic-mixes': 'applemusic',
 } as const;
 export type ConstellationSource = keyof typeof constellationSources;
 export type RecommendationPlatform = typeof constellationSources[ConstellationSource];
+const recommendationPlatforms: ReadonlySet<string> = new Set(Object.values(constellationSources));
+const isRecommendationPlatform = (platform: string): platform is RecommendationPlatform => recommendationPlatforms.has(platform);
+/** 一张直接带曲目的推荐列表（排行榜、酷狗推荐卡）：没有可单独再打开的歌单 id，曲目随快照一起存。 */
+export type ConstellationTrackList = { id: string; name: string; cover: string; tracks: Track[] };
 export type ConstellationContent = (
   | { kind: 'tracks'; tracks: Track[] }
   | { kind: 'playlists'; playlists: PlaylistSummary[] }
+  | { kind: 'trackLists'; lists: ConstellationTrackList[] }
 ) & { date?: string };
+
+/** 内容条数；0 按 empty 处理，不存空快照。 */
+export const constellationSize = (content: ConstellationContent): number =>
+  content.kind === 'tracks' ? content.tracks.length
+    : content.kind === 'playlists' ? content.playlists.length
+      : content.lists.reduce((sum, list) => sum + list.tracks.length, 0);
 export type ConstellationSnapshot = ConstellationContent & {
   source: ConstellationSource; platform: RecommendationPlatform; date: string;
   fetchedAt: number; refreshAt: number; stale: boolean;
@@ -73,7 +87,9 @@ export class RecommendationSnapshots {
       if (cookie && entry?.account === this.accountKey(platform, cookie) && entry.snapshot?.source === source) this.latest[source] = entry;
     }
     cookies.onChange(platform => {
-      if (platform !== 'netease' && platform !== 'qq' && platform !== 'kugou' && platform !== 'applemusic') return;
+      if (!isRecommendationPlatform(platform)) return;
+      // Spotify 的访问令牌每小时轮换，轮换不是换账号；只有登出（令牌清空）才作废。
+      if (platform === 'spotify' && cookies.getHeader(platform)) return;
       this.generation.set(platform, (this.generation.get(platform) ?? 0) + 1);
       for (const source of Object.keys(constellationSources) as ConstellationSource[]) {
         if (constellationSources[source] !== platform) continue;
@@ -89,6 +105,8 @@ export class RecommendationSnapshots {
   }
 
   private accountKey(platform: RecommendationPlatform, cookie: string): string {
+    // 令牌轮换的平台没有稳定的账号标识可读，用常量；换号靠登出清快照（见 onChange）。
+    if (platform === 'spotify') return recommendationAccountKey('spotify');
     return recommendationAccountKey(platform === 'applemusic' ? `${cookie}:${this.cookies.get(platform)?.updatedAt ?? ''}` : cookie);
   }
 
@@ -115,7 +133,8 @@ export class RecommendationSnapshots {
     const key = `${source}:${generation}:${period.date}`;
     const pending = this.active.get(key);
     if (pending) return pending;
-    const sameAccount = () => (this.generation.get(platform) ?? 0) === generation && this.cookies.getHeader(platform) === cookie;
+    const sameAccount = () => (this.generation.get(platform) ?? 0) === generation
+      && (platform === 'spotify' ? !!this.cookies.getHeader(platform) : this.cookies.getHeader(platform) === cookie);
     const fail = (status: 'empty' | 'unavailable'): ConstellationResult => {
       const retryAt = this.now() + 60_000;
       this.cooldown.set(source, { until: retryAt, status });
@@ -130,7 +149,7 @@ export class RecommendationSnapshots {
           return newer?.account === account && newer.snapshot.refreshAt > this.now()
             ? { status: 'ready', snapshot: this.forDisplay(newer.snapshot) } : fallback('unavailable');
         }
-        if (!(content.kind === 'tracks' ? content.tracks.length : content.playlists.length)) return fail('empty');
+        if (!constellationSize(content)) return fail('empty');
         const date = content.date ?? period.date;
         const refreshAt = period.refreshAt + (date > period.date ? dayMs : 0);
         const snapshot = { ...content, date, refreshAt, source, platform, fetchedAt: this.now(), stale: false };

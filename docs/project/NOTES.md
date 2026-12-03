@@ -311,6 +311,16 @@
 - 全库统计跑得很快：1442 首歌词约 3.4 分钟（并发 3），没有遇到限流。这类脚本交给便宜的子代理就能完成。
 - 临时目录（`%TEMP%`）里的工作树或 node_modules 可能被系统清理掉一部分（缺 rollup、react 开发版文件）。构建报「找不到模块」时，先删 node_modules 重装。
 
+### 系统推荐歌单的扩展来源（对照 Folia，2026-12-02）
+
+- **参考 Folia 的许可**：chthollyphile/folia-major 是 AGPL-3.0，只借接口地址、参数和返回形状，代码自己写；它依赖的 QQ（`@yakult-green-tea/qq-music-api`）、网易云、酷狗（KuGouMusicApi）是 MIT，波点（`bodian-music-api`）也是 AGPL，读源码只取路径与参数。
+- **网易云 `login_status` 的正文没有顶层 `code`**：身份在 `body.data.profile`；套用「code===200」的通用检查会把它判成不可用（`readNeteaseRecommendation` 不能用在它身上）。`personalized`（带 Cookie）和 `recommend_resource` 前 30 张完全一致，不要重复接。
+- **QQ 首页 feed 里 `500/10014/0` 的私荐歌单卡每次请求都不同**（6 张随机），Folia 也没收；稳定的个性化歌单来自歌单广场 `PlaylistSquare/GetRecommendFeed`（一次最多 60，翻页无效）。每日 30 首的两条路（feed 510 → `CgiGetDiss`、`aiDissInfo` dirid 202）是同一份。
+- **酷狗推荐卡歌曲的顶层 `hash` 不是歌曲文件**（点评条目的文件），歌曲本体在 `audio_info`；`3014 喜欢这首歌的 TA 也喜欢` 有时整张为空，按空卡跳过。听歌排行的 `p` 是 RSA（无填充，明文右补零）加密 `{clienttime, token}` 的大写 hex，副本账号没有收听记录，行字段没见过真数据。
+- **Spotify 访问令牌每小时轮换**（`cookies.set` 触发 `onChange`）：推荐快照的账号键对 Spotify 用常量、轮换不清快照，只有登出才清；代价是不登出直接换授权另一个账号时，旧快照最长留到下一个 06:00 刷新点。
+- **推荐快照里的「读一遍」是全有或全无**：多请求来源（酷狗 6 卡、网易云 2 页、QQ 两榜）有任何一次传输失败就整体算暂不可用，不缓存残缺的一份，因为快照在刷新周期内不会再读；某一项合法为空则跳过。
+- **本机 Node 直连不到 YouTube**（续期请求失败，要代理）；YouTube Music 的推荐复测只能在桌面应用里做。
+
 ### Wallpaper Engine 实时场景（2026-11-29，#335–#337）
 
 - **WE 命令行不接受负坐标**：`-playInWindow` 时 `-x / -y` 给负数，窗口会被放到 (0, 0)。要放到屏幕外，只能等窗口出来后自己 `SetWindowPos`。完全移出屏幕可能被 WE 判为不可见而停渲染，所以只留 1 像素（#336）。

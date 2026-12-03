@@ -216,6 +216,12 @@ function mapBodianSummary(p: Record<string, any>): PlaylistSummary | null {
   return { id: `${id}:${source}`, name, cover: String(p.pic ?? '').trim(), trackCount: Number(p.musicCount ?? p.musicnum) || 0 };
 }
 
+/** 「个性化歌单」（Discover）的摘要 id：`discover-<序号>`，序号是 home/module 给的 id。 */
+const BODIAN_DISCOVER_MODULE_ID = 1;
+const BODIAN_DISCOVER_ID = /^discover-(\d{1,3})$/;
+/** 发现页歌单分类里「最热歌单」那一组的 cateId。 */
+const BODIAN_HOT_CATEGORY = 'hot';
+
 export class BodianAdapter implements PlatformAdapter {
   readonly platform = 'bodian' as const;
   private api: BodianApi;
@@ -236,7 +242,52 @@ export class BodianAdapter implements PlatformAdapter {
     return rows.map(mapBodianTrack).filter((track): track is Track => !!track);
   }
 
+  /** 个性化专属歌单（Discover，实测 4 张、各 30 首）：只读摘要，曲目点开时才取。需要登录票据。 */
+  async fetchDiscoverSummaries(cookie: string): Promise<PlaylistSummary[]> {
+    const session = parseBodianSession(cookie);
+    if (!session) throw new Error('波点推荐需要桌面登录');
+    const reply = await this.api.call('/api/service/home/module', { session, params: { moduleId: BODIAN_DISCOVER_MODULE_ID } });
+    if (reply.httpStatus !== 200 || reply.code !== 200) throw new Error('波点个性化歌单暂不可用');
+    const rows: Array<Record<string, any>> = Array.isArray(reply.data?.songList) ? reply.data.songList : [];
+    return rows.flatMap(row => {
+      const index = Number(row?.id);
+      const name = cleanMetadataText(row?.title);
+      if (!Number.isInteger(index) || index < 0 || index > 100 || !name) return [];
+      const first = Array.isArray(row.songs) ? row.songs[0] : undefined;
+      return [{ id: `discover-${index}`, name, trackCount: 0, cover: String(first?.albumPic || first?.albumPic120 || '').trim() }];
+    });
+  }
+
+  /** 发现页的「最热歌单」组（平台精选，非个性化）；公开歌单，摘要 id 带 source，可直接 fetchPlaylist。 */
+  async fetchFeaturedSummaries(cookie?: string): Promise<PlaylistSummary[]> {
+    const session = parseBodianSession(cookie);
+    const reply = await this.api.call('/api/service/finds/playlist', { session });
+    if (reply.httpStatus !== 200 || reply.code !== 200) throw new Error('波点精选歌单暂不可用');
+    const groups: Array<Record<string, any>> = Array.isArray(reply.data?.lists) ? reply.data.lists : [];
+    const hot = groups.find(group => String(group?.cateId) === BODIAN_HOT_CATEGORY) ?? groups[0];
+    const rows: Array<Record<string, any>> = Array.isArray(hot?.playLists) ? hot.playLists : [];
+    const seen = new Set<string>();
+    return rows.flatMap(row => {
+      const item = mapBodianSummary(row);
+      if (!item || seen.has(item.id)) return [];
+      seen.add(item.id);
+      return [item];
+    });
+  }
+
+  private async fetchDiscoverPlaylist(index: number): Promise<Playlist> {
+    const reply = await this.api.call('/api/service/home/aiPlaylistDetail', { params: { index } });
+    if (reply.httpStatus !== 200 || reply.code !== 200) throw new Error(`波点个性化歌单读取失败 (错误码 ${reply.code})`);
+    const rows: Array<Record<string, any>> = Array.isArray(reply.data?.musicList) ? reply.data.musicList : [];
+    const tracks = rows.map(mapBodianTrack).filter((t): t is Track => !!t);
+    if (!tracks.length) throw new Error('波点个性化歌单为空');
+    const name = cleanMetadataText(reply.data?.title);
+    return { id: `discover-${index}`, platform: 'bodian', name: name || '波点个性化歌单', cover: tracks[0]!.cover, description: cleanMetadataText(reply.data?.subTitle) || undefined, tracks };
+  }
+
   async fetchPlaylist(playlistId: string): Promise<Playlist> {
+    const discover = BODIAN_DISCOVER_ID.exec(String(playlistId ?? '').trim());
+    if (discover) return this.fetchDiscoverPlaylist(Number(discover[1]));
     const target = parseBodianPlaylistId(playlistId);
     if (!target) throw new Error('无效的波点歌单 ID');
     const { id, source } = target;

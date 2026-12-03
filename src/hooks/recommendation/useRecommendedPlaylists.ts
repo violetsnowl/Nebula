@@ -8,13 +8,31 @@ import type {
 } from '../../main/services/recommendationSnapshots';
 
 export const PLATFORM_RECOMMENDATION_SOURCES: Partial<Record<string, readonly ConstellationSource[]>> = {
-  netease: ['netease-daily', 'netease-playlists'],
-  qq: ['qq-daily', 'qq-radar'],
-  kugou: ['kugou-daily'],
+  netease: ['netease-daily', 'netease-rank', 'netease-playlists', 'netease-home'],
+  qq: ['qq-daily', 'qq-foryou', 'qq-rank', 'qq-radar', 'qq-playlists'],
+  kugou: ['kugou-daily', 'kugou-rank', 'kugou-cards'],
+  bodian: ['bodian-discover', 'bodian-featured'],
+  spotify: ['spotify-made'],
   applemusic: ['applemusic-mixes'],
 };
 
 const DAILY_SOURCES = new Set<ConstellationSource>(['netease-daily', 'qq-daily', 'kugou-daily']);
+
+/** 分组内的排序：日推类 → 个人排行类 → 个性化推荐歌单 → 编辑精选；同类保持平台与平台返回的顺序。 */
+const SOURCE_CATEGORY: Record<ConstellationSource, 0 | 1 | 2 | 3> = {
+  'netease-daily': 0, 'qq-daily': 0, 'qq-foryou': 0, 'kugou-daily': 0,
+  'netease-rank': 1, 'qq-rank': 1, 'kugou-rank': 1,
+  'netease-playlists': 2, 'netease-home': 2, 'qq-radar': 2, 'qq-playlists': 2, 'kugou-cards': 2,
+  'bodian-discover': 2, 'spotify-made': 2, 'applemusic-mixes': 2,
+  'bodian-featured': 3,
+};
+
+/** 歌单摘要没有曲目数时的副标题。 */
+const PLAYLIST_FALLBACK_TAGS: Partial<Record<ConstellationSource, string>> = {
+  'applemusic-mixes': '私人 Mix',
+  'spotify-made': '为你制作',
+  'bodian-featured': '平台精选',
+};
 
 const TRACK_SOURCE_NAMES: Partial<Record<ConstellationSource, string>> = {
   'netease-daily': '每日推荐',
@@ -52,6 +70,24 @@ function flattenSnapshot(source: ConstellationSource, result: ConstellationResul
   const shortDate = formatShortDate(snapshot.date);
   const dateTag = isDaily && shortDate ? `${snapshot.stale ? '上次 · ' : ''}${shortDate}` : snapshot.stale ? '上次缓存' : '';
 
+  if (snapshot.kind === 'trackLists') {
+    const note = snapshot.stale ? '上次缓存' : '';
+    return snapshot.lists
+      .filter((list) => list.tracks.length > 0)
+      .map((list) => ({
+        id: `recommend:${source}:${list.id}`,
+        source,
+        platform: snapshot.platform,
+        name: list.name,
+        cover: list.cover || (list.tracks.find((t) => t.cover)?.cover ?? ''),
+        trackCount: list.tracks.length,
+        subtitle: [`${list.tracks.length} 首`, note].filter(Boolean).join(' · '),
+        kind: 'tracks' as const,
+        tracks: list.tracks,
+        playbackHints: list.tracks.map(() => null),
+      }));
+  }
+
   if (snapshot.kind === 'tracks') {
     const tracks = snapshot.tracks;
     if (!tracks.length) return [];
@@ -80,7 +116,7 @@ function flattenSnapshot(source: ConstellationSource, result: ConstellationResul
   }
 
   return snapshot.playlists.map((pl) => {
-    const fallbackTag = source === 'applemusic-mixes' ? '私人 Mix' : '个性推荐';
+    const fallbackTag = PLAYLIST_FALLBACK_TAGS[source] ?? '个性推荐';
     const countOrTag =
       source === 'applemusic-mixes'
         ? '私人 Mix'
@@ -138,14 +174,16 @@ export function useRecommendedPlaylists(
     setLoadingMap({});
   }, [enabled]);
 
-  // 追踪支持推荐的 4 家平台登录指纹，账号登出或切换时立即清掉旧结果
+  // 追踪支持推荐的 6 家平台登录指纹，账号登出或切换时立即清掉旧结果
   const neteaseSig = accountFingerprint(accounts.netease);
   const qqSig = accountFingerprint(accounts.qq);
   const kugouSig = accountFingerprint(accounts.kugou);
   const appleSig = accountFingerprint(accounts.applemusic);
+  const bodianSig = accountFingerprint(accounts.bodian);
+  const spotifySig = accountFingerprint(accounts.spotify);
   const sigByPlatform = useMemo<Record<string, string>>(
-    () => ({ netease: neteaseSig, qq: qqSig, kugou: kugouSig, applemusic: appleSig }),
-    [neteaseSig, qqSig, kugouSig, appleSig],
+    () => ({ netease: neteaseSig, qq: qqSig, kugou: kugouSig, applemusic: appleSig, bodian: bodianSig, spotify: spotifySig }),
+    [neteaseSig, qqSig, kugouSig, appleSig, bodianSig, spotifySig],
   );
 
   useEffect(() => {
@@ -166,7 +204,7 @@ export function useRecommendedPlaylists(
       }
       return changed ? next : prev;
     });
-  }, [enabled, accounts, neteaseSig, qqSig, kugouSig, appleSig]);
+  }, [enabled, accounts, neteaseSig, qqSig, kugouSig, appleSig, bodianSig, spotifySig]);
 
   // 面板展开时按需拉取当前筛选下已登录平台的系统推荐来源
   const platformKey = platforms.join(',');
@@ -217,11 +255,22 @@ export function useRecommendedPlaylists(
 
   const entries = useMemo(() => {
     if (!enabled) return [];
-    const out: RecommendedPlaylistEntry[] = [];
+    const ranked: { entry: RecommendedPlaylistEntry; rank: number; order: number }[] = [];
     for (const src of activeSources) {
-      out.push(...flattenSnapshot(src, results[src]));
+      for (const entry of flattenSnapshot(src, results[src])) {
+        ranked.push({ entry, rank: SOURCE_CATEGORY[src], order: ranked.length });
+      }
     }
-    return out;
+    ranked.sort((a, b) => a.rank - b.rank || a.order - b.order);
+    // 同一张远端歌单可能同时出现在几个来源里（如网易云首页货架与推荐歌单）：先到的类别保留
+    const seen = new Set<string>();
+    return ranked.flatMap(({ entry }) => {
+      if (entry.kind !== 'playlist' || !entry.remotePlaylistId) return [entry];
+      const key = `${entry.platform}:${entry.remotePlaylistId}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [entry];
+    });
   }, [enabled, activeSources, results]);
 
   const loading = enabled && activeSources.some((src) => !!loadingMap[src]);

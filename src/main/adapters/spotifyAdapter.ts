@@ -1,6 +1,6 @@
 import type { CookieStore } from '../cookieStore';
 import type { HttpClient } from '../http';
-import type { AlbumDetail, AlbumSummary, ArtistInfo, ArtistSearchHit, Lyric, Playlist, PlatformAdapter, SongUrl, Track } from '../types';
+import type { AlbumDetail, AlbumSummary, ArtistInfo, ArtistSearchHit, Lyric, Playlist, PlaylistSummary, PlatformAdapter, SongUrl, Track } from '../types';
 import { withRequestScope } from '../requestScope';
 import { mergeLyric } from '../parsers/lyricParser';
 import { lrcAt } from '../parsers/timedLyrics';
@@ -72,7 +72,31 @@ const QUERY_HASH = {
   searchArtists: '7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d',
   getAlbum: '0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f',
   queryArtistOverview: 'eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7',
+  // 「为你制作」页（Made For You）：参考 Folia 2026-10-08 读到的哈希；Spotify 换查询时会报错，届时按日志更新。
+  browsePage: 'f5c4e6d668f5716464a231c1cc8b22c1cbf6ad68b09929fd7de813a30581298b',
 } as const;
+/** Spotify 官方的「为你制作」页：每个账号同一个 uri，里面是每日 Mix、Discover Weekly、按歌手/心情的 Mix 等个性化歌单。 */
+const MADE_FOR_YOU_PAGE = 'spotify:page:0JQ5DAt0tbjZptfcdMSKl3';
+const MADE_FOR_YOU_SECTION_ROWS = 20;
+
+/** 「为你制作」页的返回 → 歌单摘要（按页面顺序，去重；非歌单卡和缺 id 的跳过）。导出给回归用。 */
+export function mapSpotifyMadeForYou(raw: unknown): PlaylistSummary[] {
+  const sections: any[] = (raw as any)?.data?.browse?.sections?.items ?? [];
+  const seen = new Set<string>();
+  const out: PlaylistSummary[] = [];
+  for (const section of Array.isArray(sections) ? sections : []) {
+    for (const card of Array.isArray(section?.sectionItems?.items) ? section.sectionItems.items : []) {
+      const data = card?.content?.data;
+      if (!data || (data.__typename && data.__typename !== 'Playlist')) continue;
+      const id = spotifyIdFromUri(data.uri, 'playlist');
+      const name = stripHtmlTags(data.name);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, name, cover: largest(data.images?.items?.[0]?.sources)?.url ?? '', trackCount: Number(data.content?.totalCount) || 0 });
+    }
+  }
+  return out;
+}
 
 const SEARCH_VARS_BASE = {
   offset: 0,
@@ -155,6 +179,17 @@ export class SpotifyAdapter implements PlatformAdapter {
       headers: { 'app-platform': 'WebPlayer', Accept: 'application/json' },
       body: { variables, operationName: name, extensions: { persistedQuery: { version: 1, sha256Hash: QUERY_HASH[name] } } },
     });
+  }
+
+  /** 「为你制作」页里的个性化歌单摘要（未实测：作者环境不能动 Spotify 令牌；点开走 fetchPlaylist）。 */
+  async fetchMadeForYou(): Promise<PlaylistSummary[]> {
+    const res = await this.query<any>('browsePage', {
+      uri: MADE_FOR_YOU_PAGE, pagePagination: { offset: 0, limit: MADE_FOR_YOU_SECTION_ROWS },
+      sectionPagination: { offset: 0, limit: MADE_FOR_YOU_SECTION_ROWS },
+      browseEndUserIntegration: 'INTEGRATION_WEB_PLAYER', includeEpisodeContentRatingsV2: true,
+    });
+    if (!res?.data?.browse) throw new Error(res?.errors?.[0]?.message || 'Spotify 没有返回「为你制作」页');
+    return mapSpotifyMadeForYou(res);
   }
 
   private async fetchPlaylistViaQuery(playlistId: string): Promise<Playlist> {
