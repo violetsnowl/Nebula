@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.gif" width="880" alt="Drifting through the cover nebula and opening a track in the Listening Space">
+  <img src="docs/media/hero.gif" width="880" alt="Drifting through the cover nebula and zooming in on a cover">
 </p>
 
 Your music lives scattered across services, locked inside endless vertical lists. Lyrae gathers it into a single borderless space where every track is a cover—roam freely, pause on a record, and let its color light the room.

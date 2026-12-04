@@ -6,6 +6,17 @@
 
 ---
 
+## #404 — 2026-12-04 — 门面素材换成用户亲拍版本
+
+- 目标：用户自己录屏、截图，替换 README 的 GIF、三张截图和社交预览图。
+- 改动点：
+  - `docs/media/hero.gif`：取自用户录屏的 8.0–14.3 秒。片头 NVIDIA 录制提示和片尾录制面板都已剪掉，顶部系统窗口栏已裁掉。880 宽、10 帧/秒、5.4MB。
+  - `docs/media/nebula.png`、`space.png`、`lyrics.png`：换成用户截图。播放条上的账号信息用户截图时已经遮住。
+  - `docs/media/social-preview.png`：右侧换成新的星云截图（卡片放大），背景光改成和截图一致的粉紫色。源文件在被忽略的 `outputs/social/`。
+  - README 中英两版的 GIF 替代文字改为「漫游、拉近看一张封面」。
+- 验证：`pnpm build`、`pnpm qa` 全绿；GIF 逐帧查过首尾两帧，没有录屏界面入镜。
+- 遗留：社交预览图要用户在仓库 Settings → Social preview 手动重新上传。
+
 ## #403 — 2026-12-03 — 发布第 2 步收尾：面向用户的 CHANGELOG、Issue 模板、社交预览图
 
 - 目标：补齐仓库门面剩下的三件；文字由 Claude 起草、neon 审定。

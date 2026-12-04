@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.gif" width="880" alt="在封面星云里漫游，点开一首歌进入听音空间">
+  <img src="docs/media/hero.gif" width="880" alt="在封面星云里漫游，拉近看一张封面">
 </p>
 
 你的歌分散在好几个平台，各自锁在一张张列表里。Lyrae 把它们收进同一片没有边界的空间：每一首歌是一张封面。你在里面漫游、停下、放一首歌，整片空间随它的封面换色。
