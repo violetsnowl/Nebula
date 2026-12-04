@@ -33,6 +33,7 @@
 - Windows 版新版本会在应用内自动下载，退出时安装；macOS 版有新版本时会提示你去下载；Linux 版是 AppImage（实验性）。
 - 接入系统媒体控制：键盘媒体键、Windows 的媒体浮窗和锁屏、macOS 的控制中心，都能看到并控制正在播放的歌。
 - Windows 任务栏缩略图下方有上一首、播放 / 暂停、下一首三个按钮。
+- 窗口栏由 Lyrae 自己绘制，星云铺满到窗口顶边。点关闭会缩到系统托盘继续播放，从托盘图标重新打开；托盘菜单可以切歌、显示窗口或退出。设置里可以改成点关闭直接退出，也可以打开「开机时启动」（默认关）。
 
 ### 已知限制
 
@@ -76,6 +77,7 @@ The first public version.
 - On Windows, new versions download inside the app and install when you quit; on macOS, the app tells you when a new version is out; Linux gets an AppImage (experimental).
 - System media controls: media keys, the Windows media flyout and lock screen, and macOS Control Center all show and control the current song.
 - Previous, play / pause and next buttons under the Windows taskbar thumbnail.
+- Lyrae draws its own window controls, so the nebula reaches the very top of the window. Closing the window tucks Lyrae into the system tray and keeps the music playing; the tray menu skips tracks, reopens the window or quits. Settings let you make close quit instead, and turn on launch at startup (off by default).
 
 **Known limitations**
 

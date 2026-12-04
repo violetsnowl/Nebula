@@ -38,9 +38,10 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 // 正式包的 package.json 绝没有这个字段（打包脚本断言）。
 const pkgJson = require('../package.json');
 const testUserDataDir = testUserDataDirOf(pkgJson);
-// 第 2 批自绘窗口栏与托盘外壳：只在开发版（!app.isPackaged）认 LYRAE_NATIVE_SHELL=1，或测试包显式写进 lyraeTestNativeShell。
+// 自绘窗口栏与托盘外壳（#405 用户验收后默认开启）。开发版可用 LYRAE_NATIVE_SHELL=0 临时关掉，对照旧的系统窗口栏；
+// 正式包不认这个环境变量。testNativeShellOf 保留给旧测试包。
 const testNativeShell = testNativeShellOf(pkgJson);
-const NATIVE_SHELL = (!app.isPackaged && process.env.LYRAE_NATIVE_SHELL === '1') || testNativeShell;
+const NATIVE_SHELL = testNativeShell || app.isPackaged || process.env.LYRAE_NATIVE_SHELL !== '0';
 const START_HIDDEN = NATIVE_SHELL && process.argv.includes('--hidden');
 if (testUserDataDir) {
   app.setPath('userData', testUserDataDir);

@@ -6,6 +6,17 @@
 
 ---
 
+## #405 — 2026-12-04 — 自绘窗口栏与托盘验收通过，默认开启
+
+- 目标：用户 2026-12-04 桌面验收 #398 那批原生外壳（U1–U3、U5、E12）全部通过，转为默认体验。
+- 改动点：
+  - `electron/main.cjs`：`NATIVE_SHELL` 默认开；正式包恒开，开发版可用 `LYRAE_NATIVE_SHELL=0` 临时关掉对照。
+  - `docs/design/NEBULA_UI_SYSTEM.md`：新增 §9.10 窗口栏、§9.11 托盘菜单；§5.1 加 `--danger-fill` / `--danger-fill-active`；§12 写明关闭键红底是唯一背景色例外。规格来自 `agent-bridge/msgs/lyrae-titlebar-tray-spec.md`。
+  - `CHANGELOG.md`（中英）补上自绘窗口栏、关窗缩托盘、托盘菜单、开机自启。
+  - `docs/project/RELEASE_NATIVE.md`：U1–U3、U5、E12 状态改为已验收、默认开启。
+- 验证：用户桌面逐项验收（三键悬停与红底、失焦、最大化、拖窗、顶部搜索感应、Dock 避让、关窗缩托盘与首次通知、托盘左右键与菜单、退出、设置「窗口」组），并确认任务栏缩略图按钮和系统媒体控制正常；`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留：已知在很亮的封面背景上，最小化、最大化图标偏淡，用户实看后接受。
+
 ## #404 — 2026-12-04 — 门面素材换成用户亲拍版本
 
 - 目标：用户自己录屏、截图，替换 README 的 GIF、三张截图和社交预览图。
