@@ -28,12 +28,14 @@
    cd infra/update-worker
    npx wrangler login
    ```
-2. （可选，建议）设置 GitHub 只读 Token，避免匿名每小时 60 次 API 限额：
-   - 无 Token 也可正常运行（已缓存 5 分钟）；如果需要提高限额，可生成一个无特殊权限的公开仓库只读 Token 并写入 Worker Secret：
+2. 设置 GitHub 只读 Token（**必需**）：Cloudflare 的出口 IP 由大量 Worker 共用，匿名调用 GitHub API 的每小时 60 次额度几乎总被别人用光，不配 Token 时 `/latest.json` 会返回 `502`、原因为 `GitHub API HTTP 403`（2026-12-04 首次部署实测）。
+   - 在 GitHub 新建 fine-grained token：Repository access 选 **Public repositories (read-only)**，不加任何权限。
+   - 写入 Worker Secret，名字必须是 `GITHUB_TOKEN`：命令行用下面这条；或在 Cloudflare 后台 Worker → Settings → Variables and Secrets → Add，Type 选 Secret。
    ```bash
    npx wrangler secret put GITHUB_TOKEN
    ```
-3. 部署 Worker（`wrangler.toml` 中已配置好 `routes = [{ pattern = "update.lyrae.top", custom_domain = true }]`，Cloudflare 会自动绑定自定义域和证书）：
+   - Token 若设了过期时间，到期前换新，否则更新检查会重新变成 403。
+3. 部署 Worker（也可以在 Cloudflare 后台新建 Worker、在 Edit code 里粘贴 `index.js` 全文后部署，再到 Domains 里添加 `update.lyrae.top`；`wrangler.toml` 中已配置好 `routes = [{ pattern = "update.lyrae.top", custom_domain = true }]`，Cloudflare 会自动绑定自定义域和证书）：
    ```bash
    npx wrangler deploy
    ```

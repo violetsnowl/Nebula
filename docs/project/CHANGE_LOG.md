@@ -6,6 +6,13 @@
 
 ---
 
+## #409 — 2026-12-04 — 更新 Worker 部署说明：GitHub Token 改为必需
+
+- 目标：用户首次部署 `update.lyrae.top` 时，`/latest.json` 返回 `GitHub API HTTP 403`。Cloudflare 出口 IP 共用，匿名 API 额度被别人耗尽；配上只读 Token 后恢复正常（返回「没有非草稿 Release」，符合预期）。
+- 改动点：`infra/update-worker/README.md` 第 2 步由「可选」改为「必需」，写明 403 现象、fine-grained 只读 Token 的建法、后台添加 Secret 的路径和到期提醒；第 3 步补上「也可以在后台网页部署」的做法。代码未改。
+- 验证：纯文档改动；`pnpm build`、`pnpm qa` 全绿。
+- 现状：Worker 已由用户在 Cloudflare 后台部署，并绑定 `update.lyrae.top`、配好 `GITHUB_TOKEN`。
+
 ## #408 — 2026-12-04 — 修 CI：Windows 打包找不到 Electron 本体
 
 - 目标：#407 之后 CI 走到 Windows 打包，electron-builder 报 `electronDist does not exist: node_modules\electron\dist`。pnpm 11 默认不跑 electron 的安装脚本，于是本体没有下载。本机不报，是因为本机早就装好了。
