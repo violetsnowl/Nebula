@@ -9,7 +9,7 @@
 ## #408 — 2026-12-04 — 修 CI：Windows 打包找不到 Electron 本体
 
 - 目标：#407 之后 CI 走到 Windows 打包，electron-builder 报 `electronDist does not exist: node_modules\electron\dist`。pnpm 11 默认不跑 electron 的安装脚本，于是本体没有下载。本机不报，是因为本机早就装好了。
-- 改动点：`pnpm-workspace.yaml` 的 `allowBuilds` 和 `onlyBuiltDependencies` 加上 `electron`。Windows 打包写死了从 `node_modules/electron/dist` 取本体，Mac 和 Linux 由 electron-builder 自己下载。
+- 改动点：`pnpm-workspace.yaml` 的 `allowBuilds` 和 `onlyBuiltDependencies` 加上 `electron`。补丁：重跑后仍报同样的错，所以 `scripts/package-app.mjs` 改成只在 `node_modules/electron/dist/electron.exe` 确实存在时才指定本地 Electron，否则由 electron-builder 自己下载（Mac、Linux 本来就是这样）。Windows 打包写死了从 `node_modules/electron/dist` 取本体，Mac 和 Linux 由 electron-builder 自己下载。
 - 验证：本机 `pnpm install --frozen-lockfile` 通过；`pnpm build`、`pnpm qa` 全绿；推送后由用户再手动触发一次 CI。
 
 ## #407 — 2026-12-04 — 修 CI：pnpm 11 因未批准的构建脚本中止安装

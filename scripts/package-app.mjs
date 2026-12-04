@@ -220,14 +220,21 @@ copyInto('build', (src) => {
   return path.basename(path.dirname(src)) === 'build' && (/^icon\.[^.]+$/.test(path.basename(src)) || path.basename(src) === 'dmg-background.png');
 });
 
+function localElectronDist() {
+  if (platform !== 'win' || process.platform !== 'win32') return undefined;
+  const dir = path.join(root, 'node_modules', 'electron', 'dist');
+  return fs.existsSync(path.join(dir, 'electron.exe')) ? dir : undefined;
+}
+
 // 5) electron-builder
 step(`electron-builder（Electron ${electronVersion}，目标 ${platform}）`);
 const { build, Platform } = require('electron-builder');
 const createConfig = require(path.join(root, 'build', 'electron-builder.config.cjs'));
 const config = createConfig({
   electronVersion,
-  // 只在「本机打 Windows」时用仓库里已有的 Electron；CI 在别的系统上打包，由 electron-builder 下载对应架构的
-  electronDist: platform === 'win' && process.platform === 'win32' ? path.join(root, 'node_modules', 'electron', 'dist') : undefined,
+  // 本机打 Windows 时优先用仓库里已有的 Electron（省一次下载）；那个目录不存在（比如 CI 上 pnpm 没跑 electron 的
+  // 安装脚本）就交给 electron-builder 自己下载对应版本，和 Mac、Linux 一样（#408）
+  electronDist: localElectronDist(),
   outputDir,
   stagingDir: staging,
 });
