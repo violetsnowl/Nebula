@@ -80,9 +80,7 @@ jobs:
           - name: linux
             os: ubuntu-latest
             pkg_script: package:linux
-    env:
-      LYRAE_DIST_DIR: ${{ runner.temp }}/lyrae-dist
-      LYRAE_CACHE_ROOT: ${{ runner.temp }}/lyrae-cache
+    # runner 上下文不能用在 job 级 env 里（会让整个工作流文件无效），所以改到用到它的步骤上
     steps:
       - uses: actions/checkout@v4
 
@@ -107,6 +105,9 @@ jobs:
 
       - name: 构建桌面安装包
         shell: bash
+        env:
+          LYRAE_DIST_DIR: ${{ runner.temp }}/lyrae-dist
+          LYRAE_CACHE_ROOT: ${{ runner.temp }}/lyrae-cache
         run: |
           if [ "${{ needs.preflight.outputs.override_version }}" = "true" ]; then
             pnpm build:desktop
