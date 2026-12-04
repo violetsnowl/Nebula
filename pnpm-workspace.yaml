@@ -1,7 +1,10 @@
 allowBuilds:
   esbuild: true
+  # electron 的安装脚本负责下载 Electron 本体到 node_modules/electron/dist，打包直接用它（#408）
+  electron: true
   # electron-builder 带进来的 Squirrel 安装器依赖，我们用 NSIS，用不到它的安装脚本；
   # 明确写 false，pnpm 11 在 CI 上才不会把它当成「未批准的构建脚本」报错退出（#407）
   electron-winstaller: false
 onlyBuiltDependencies:
+  - electron
   - esbuild
