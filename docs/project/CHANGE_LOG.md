@@ -6,6 +6,12 @@
 
 ---
 
+## #407 — 2026-12-04 — 修 CI：pnpm 11 因未批准的构建脚本中止安装
+
+- 目标：#406 修好工作流之后，手动触发的 CI 在 `pnpm install --frozen-lockfile` 处报 `ERR_PNPM_IGNORED_BUILDS`（`electron-winstaller@5.4.0`）退出。本机不报，是因为本机的依赖早就装好了。
+- 改动点：`pnpm-workspace.yaml` 的 `allowBuilds` 明确写上 `electron-winstaller: false`。它是 electron-builder 带进来的 Squirrel 安装器依赖，我们打包用 NSIS，用不到它的安装脚本。
+- 验证：本机 `pnpm install --frozen-lockfile` 通过；`pnpm build`、`pnpm qa` 全绿；推送后由用户再手动触发一次 CI 确认。
+
 ## #406 — 2026-12-04 — 修 CI：工作流文件因 job 级 env 用了 runner 上下文而整体无效
 
 - 目标：用户手动触发 Release 工作流时发现，从 #400 起每次推送都有一条「失败」记录，运行名显示的是文件路径。原因是工作流文件本身无效：`package` 任务在 job 级 `env` 里用了 `${{ runner.temp }}`，而 runner 上下文只能在步骤里用。
